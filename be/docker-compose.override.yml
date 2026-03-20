@@ -1,0 +1,35 @@
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_EXTERNAL_PORT:-5432}:5432"
+
+  api:
+    build:
+      context: .
+      target: builder
+    command:
+      - /bin/bash
+      - -c
+      - alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${API_PORT:-8000} --reload
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8000}:${API_PORT:-8000}"
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./alembic.ini:/app/alembic.ini
+      - ./deploy:/app/deploy
+    environment:
+      APP_ENV: dev
+
+  fe:
+    command:
+      - /bin/sh
+      - -c
+      - npm run dev -- --host 0.0.0.0 --port ${FE_PORT:-5173}
+    ports:
+      - "127.0.0.1:${FE_EXTERNAL_PORT:-5173}:${FE_PORT:-5173}"
+    volumes:
+      - ../fe:/app
+      - /app/node_modules
+    environment:
+      CHOKIDAR_USEPOLLING: "1"

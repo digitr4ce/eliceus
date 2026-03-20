@@ -1,0 +1,48 @@
+services:
+  db:
+    build:
+      context: .
+      dockerfile: deploy/db/Dockerfile
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_preload_libraries=age"]
+    environment:
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+      POSTGRES_DB: ${DATABASE_NAME}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER} -d ${DATABASE_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deploy/db/init:/docker-entrypoint-initdb.d
+
+  api:
+    build:
+      context: .
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV}
+      API_PORT: ${API_PORT}
+      DATABASE_HOST: ${DATABASE_HOST}
+      DATABASE_PORT: ${DATABASE_PORT}
+      DATABASE_USER: ${DATABASE_USER}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      DATABASE_NAME: ${DATABASE_NAME}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  fe:
+    build:
+      context: ../fe
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://localhost:${HOST_PORT:-8000}
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
