@@ -28,8 +28,7 @@ services:
       - npm run dev -- --host 0.0.0.0 --port ${FE_PORT:-5173}
     ports:
       - "127.0.0.1:${FE_EXTERNAL_PORT:-5173}:${FE_PORT:-5173}"
-    volumes:
-      - ../fe:/app
-      - /app/node_modules
+    # volumes:
+    #   - ../fe:/app
     environment:
       CHOKIDAR_USEPOLLING: "1"

@@ -1,0 +1,3 @@
+# Architecture and Coding Standards
+
+- **Python**: Never use the `__all__` variable in `__init__.py` files or any other Python files. Do not explicitly export module members using the `__all__` list.

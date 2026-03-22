@@ -14,6 +14,13 @@ def _parse_agtype(value: Any) -> Any:
     if isinstance(value, (int, float, dict, list)):
         return value
     try:
+        if isinstance(value, str):
+            if value.endswith("::vertex"):
+                value = value[:-8]
+            elif value.endswith("::edge"):
+                value = value[:-6]
+            elif value.endswith("::path"):
+                value = value[:-6]
         return json.loads(value)
     except Exception:
         return value

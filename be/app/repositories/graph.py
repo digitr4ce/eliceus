@@ -120,3 +120,26 @@ async def get_entity_ids_for_spans(
         {"doc_id": document_id, "span_ids": span_ids_list},
     )
     return [int(value) for value in rows if value is not None]
+
+async def fetch_full_graph(session: AsyncSession) -> dict[str, list]:
+    nodes_raw = await fetch_cypher(session, "MATCH (n) RETURN n")
+    edges_raw = await fetch_cypher(session, "MATCH ()-[r]->() RETURN r")
+
+    nodes = []
+    for n in nodes_raw:
+        if isinstance(n, dict):
+             nodes.append({"id": n["id"], "label": n["label"], "properties": n.get("properties", {})})
+
+    edges = []
+    for e in edges_raw:
+        if isinstance(e, dict):
+             edges.append({
+                 "id": e["id"],
+                 "label": e["label"],
+                 "start_id": e["start_id"],
+                 "end_id": e["end_id"],
+                 "properties": e.get("properties", {})
+             })
+
+    return {"nodes": nodes, "edges": edges}
+

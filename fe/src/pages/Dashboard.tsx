@@ -19,9 +19,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
+import { GraphView } from "@/components/GraphView"
 import type { Document, Entity, Event, Span } from "@/types"
 
 export function Dashboard() {
+  const [activeTab, setActiveTab] = useState<"annotate" | "graph">("annotate")
   const [document, setDocument] = useState<Document | null>(null)
   const [documentTitle, setDocumentTitle] = useState("")
   const [documentBody, setDocumentBody] = useState("")
@@ -90,9 +92,25 @@ export function Dashboard() {
           <p className="text-sm text-muted-foreground">
             API base URL: {API_URL}
           </p>
+          <div className="flex gap-2 pt-4">
+            <Button 
+              variant={activeTab === "annotate" ? "default" : "outline"} 
+              onClick={() => setActiveTab("annotate")}
+            >
+              Annotator
+            </Button>
+            <Button 
+              variant={activeTab === "graph" ? "default" : "outline"} 
+              onClick={() => setActiveTab("graph")}
+            >
+              Graph Visualization
+            </Button>
+          </div>
         </header>
 
-        <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+        {activeTab === "annotate" && (
+          <>
+            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
           <Card className="border-foreground/10">
             <CardHeader>
               <CardTitle>Document Workspace</CardTitle>
@@ -444,6 +462,12 @@ export function Dashboard() {
             </CardContent>
           </Card>
         </div>
+        </>
+        )}
+
+        {activeTab === "graph" && (
+          <GraphView />
+        )}
       </div>
     </main>
   )
