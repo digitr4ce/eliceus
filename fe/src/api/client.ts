@@ -1,5 +1,4 @@
-export const API_URL =
-  import.meta.env.VITE_API_URL ?? "http://localhost:8000"
+import { AppError } from "./errors"
 
 export async function fetchJson<T>(
   url: string,
@@ -11,8 +10,23 @@ export async function fetchJson<T>(
   })
 
   if (!response.ok) {
-    const detail = await response.text()
-    throw new Error(detail || `Request failed with ${response.status}`)
+    const contentType = response.headers.get("content-type") ?? ""
+    let detail = ""
+    if (contentType.includes("application/json")) {
+      try {
+        const data = await response.json()
+        if (data && typeof data.detail === "string") {
+          detail = data.detail
+        } else {
+          detail = JSON.stringify(data)
+        }
+      } catch {
+        detail = ""
+      }
+    } else {
+      detail = await response.text()
+    }
+    throw AppError.api(response.status, detail)
   }
 
   if (response.status === 204) {

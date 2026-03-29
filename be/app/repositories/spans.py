@@ -4,13 +4,6 @@ from sqlmodel import select
 from app.models import Span
 
 
-async def create_span(session: AsyncSession, span: Span) -> Span:
-    session.add(span)
-    await session.flush()
-    await session.refresh(span)
-    return span
-
-
 async def list_spans_for_document(
     session: AsyncSession, document_id: int, limit: int, offset: int
 ) -> list[Span]:

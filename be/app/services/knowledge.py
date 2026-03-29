@@ -3,7 +3,7 @@ import re
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Document, Entity, Event, Span
-from app.repositories import documents, entities, events, graph, spans
+from app.repositories import graph, spans
 
 
 _RELATION_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
@@ -14,18 +14,7 @@ def _validate_offsets(start_offset: int, end_offset: int) -> None:
         raise ValueError("Invalid selection offsets.")
 
 
-async def create_document(
-    session: AsyncSession, title: str | None, body: str
-) -> Document:
-    document = Document(title=title, body=body)
-    await documents.create_document(session, document)
-    await graph.ensure_document_node(session, document.id)
-    await session.commit()
-    await session.refresh(document)
-    return document
-
-
-async def create_span(
+async def _create_span_record(
     session: AsyncSession,
     document_id: int,
     start_offset: int,
@@ -39,7 +28,37 @@ async def create_span(
         end_offset=end_offset,
         text=text,
     )
-    await spans.create_span(session, span)
+    session.add(span)
+    await session.flush()
+    return span
+
+
+async def create_document(
+    session: AsyncSession, title: str | None, body: str
+) -> Document:
+    document = Document(title=title, body=body)
+    session.add(document)
+    await session.flush()
+    await graph.ensure_document_node(session, document.id)
+    await session.commit()
+    await session.refresh(document)
+    return document
+
+
+async def create_span(
+    session: AsyncSession,
+    document_id: int,
+    start_offset: int,
+    end_offset: int,
+    text: str,
+) -> Span:
+    span = await _create_span_record(
+        session,
+        document_id=document_id,
+        start_offset=start_offset,
+        end_offset=end_offset,
+        text=text,
+    )
     await session.commit()
     await session.refresh(span)
     return span
@@ -56,14 +75,13 @@ async def create_entity_from_span(
     properties: dict | None,
     embedding: list[float] | None,
 ) -> Entity:
-    _validate_offsets(start_offset, end_offset)
-    span = Span(
+    span = await _create_span_record(
+        session,
         document_id=document_id,
         start_offset=start_offset,
         end_offset=end_offset,
         text=text,
     )
-    await spans.create_span(session, span)
 
     entity = Entity(
         label=label or text,
@@ -71,7 +89,8 @@ async def create_entity_from_span(
         properties=properties,
         embedding=embedding,
     )
-    await entities.create_entity(session, entity)
+    session.add(entity)
+    await session.flush()
 
     await graph.ensure_document_node(session, document_id)
     await graph.ensure_entity_node(session, entity.id)
@@ -99,15 +118,13 @@ async def create_event_from_span(
     properties: dict | None,
     embedding: list[float] | None,
 ) -> Event:
-    _validate_offsets(start_offset, end_offset)
-
-    span = Span(
+    await _create_span_record(
+        session,
         document_id=document_id,
         start_offset=start_offset,
         end_offset=end_offset,
         text=text,
     )
-    await spans.create_span(session, span)
 
     span_matches = await spans.list_spans_in_range(
         session, document_id, start_offset, end_offset
@@ -124,7 +141,8 @@ async def create_event_from_span(
         properties=properties,
         embedding=embedding,
     )
-    await events.create_event(session, event)
+    session.add(event)
+    await session.flush()
 
     await graph.ensure_document_node(session, document_id)
     await graph.ensure_event_node(session, event.id)

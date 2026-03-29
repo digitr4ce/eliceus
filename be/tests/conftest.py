@@ -30,14 +30,22 @@ async def client():
             yield session
 
     app.dependency_overrides[get_session] = override_get_session
+    app.state.testing_session = testing_session
 
-    transport = ASGITransport(app=app)
+    transport = ASGITransport(app=app, lifespan="off")
     async with AsyncClient(transport=transport, base_url="http://test") as async_client:
         yield async_client
 
     app.dependency_overrides.clear()
+    app.state.testing_session = None
     await engine.dispose()
 
     test_db = Path("test.db")
     if test_db.exists():
         test_db.unlink()
+
+
+@pytest_asyncio.fixture
+async def testing_sessionmaker(client):
+    del client
+    yield app.state.testing_session

@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException
 
+from app.api.deps import get_document_or_404
 from app.db.db import SessionDep
-from app.repositories import documents
+from app.models import Entity
 from app.schemas import EntityFromSpanCreate, EntityRead
 from app.services import knowledge
 
@@ -11,10 +12,8 @@ router = APIRouter(prefix="/entities", tags=["entities"])
 @router.post("", response_model=EntityRead)
 async def create_entity(
     payload: EntityFromSpanCreate, session: SessionDep
-) -> EntityRead:
-    document = await documents.get_document(session, payload.document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found.")
+) -> Entity:
+    await get_document_or_404(session, payload.document_id)
     try:
         entity = await knowledge.create_entity_from_span(
             session=session,
@@ -29,5 +28,4 @@ async def create_entity(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    return EntityRead.model_validate(entity)
+    return entity

@@ -4,13 +4,6 @@ from sqlmodel import select
 from app.models import Document
 
 
-async def create_document(session: AsyncSession, document: Document) -> Document:
-    session.add(document)
-    await session.flush()
-    await session.refresh(document)
-    return document
-
-
 async def get_document(session: AsyncSession, document_id: int) -> Document | None:
     result = await session.execute(
         select(Document).where(Document.id == document_id)

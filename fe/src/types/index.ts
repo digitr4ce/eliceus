@@ -1,41 +1,23 @@
-export type Document = {
-  id: number
-  title: string | null
-  body: string
-  created_at: string
-}
+import type {
+  CreateKnowledgeNodeFromSpanPayload,
+  KnowledgeNode,
+} from "./common"
 
-export type Span = {
-  id: number
-  document_id: number
-  start_offset: number
-  end_offset: number
-  text: string
-  created_at: string
-}
+export type {
+  ISODateTime,
+  Timestamped,
+  FromSpanSelection,
+  KnowledgeNodeAttributes,
+  OptionalKnowledgeNodeAttributes,
+  KnowledgeNode,
+  CreateKnowledgeNodeFromSpanPayload,
+} from "./common"
+export type { Document, CreateDocumentPayload } from "./document"
+export type { Span, CreateSpanPayload } from "./span"
+export type { LinkCreate } from "./link"
+export type { GraphNode, GraphEdge, GraphExport } from "./graph"
 
-export type Entity = {
-  id: number
-  label: string
-  type: string | null
-  properties: Record<string, unknown> | null
-  embedding: number[] | null
-  created_at: string
-}
-
-export type Event = {
-  id: number
-  label: string
-  type: string | null
-  properties: Record<string, unknown> | null
-  embedding: number[] | null
-  created_at: string
-}
-
-export type LinkCreate = {
-  from_type: string
-  from_id: number
-  to_type: string
-  to_id: number
-  relation: string
-}
+export type Entity = KnowledgeNode
+export type Event = KnowledgeNode
+export type CreateEntityFromSpanPayload = CreateKnowledgeNodeFromSpanPayload
+export type CreateEventFromSpanPayload = CreateKnowledgeNodeFromSpanPayload
