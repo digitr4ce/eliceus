@@ -17,6 +17,7 @@ import { LinkDialog } from "@/components/dashboard/LinkDialog"
 import { SelectionMenu } from "@/components/dashboard/SelectionMenu"
 import { SidebarPanel } from "@/components/dashboard/SidebarPanel"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { useSelection } from "@/hooks/useSelection"
 import type { Document } from "@/types"
 
@@ -99,33 +100,30 @@ export function Dashboard() {
 
       {activeTab === "annotate" && (
         <div className="flex min-h-0 flex-1 gap-4 p-4">
-          <div className="flex shrink-0 w-60 flex-col rounded-lg border bg-card p-4">
+          <Card className="flex shrink-0 w-60 flex-col">
             <DocumentPanel
               documents={documents}
               selectedId={document?.id ?? null}
               onSelect={handleSelectDocument}
               onUpload={() => setShowUploadDialog(true)}
             />
-          </div>
+          </Card>
 
-          <div className="flex min-w-0 flex-1 rounded-lg border bg-card p-4">
+          <Card className="flex min-w-0 flex-1">
             <DocumentViewer
               document={document}
               selectionRef={selectionRef}
               onSelectionChange={handleSelection}
-              onEntity={() => handleDialogOpen("entity")}
-              onEvent={() => handleDialogOpen("event")}
-              onLink={() => handleDialogOpen("link")}
             />
-          </div>
+          </Card>
 
-          <div className="flex shrink-0 w-72 flex-col rounded-lg border bg-card p-4 overflow-y-auto">
+          <Card className="flex shrink-0 w-72 flex-col overflow-y-auto">
             <SidebarPanel
               spans={spans}
               entities={entities}
               events={events}
             />
-          </div>
+          </Card>
         </div>
       )}
 

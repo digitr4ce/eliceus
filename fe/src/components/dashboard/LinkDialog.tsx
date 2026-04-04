@@ -1,7 +1,7 @@
 import { useState } from "react"
 
-import { useCreateLinkMutation } from "@/api/knowledge"
 import { AppError } from "@/api/errors"
+import { useCreateLinkMutation } from "@/api/knowledge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -74,8 +75,8 @@ export function LinkDialog({
             Link entities and events together in the graph.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
-          <div className="grid gap-2">
+        <FormGrid>
+          <FormField>
             <Label>From Type</Label>
             <Select value={fromType} onValueChange={(v) => { setFromType(v); setFromId("") }}>
               <SelectTrigger className="bg-white">
@@ -86,8 +87,8 @@ export function LinkDialog({
                 <SelectItem value="event">Event</SelectItem>
               </SelectContent>
             </Select>
-          </div>
-          <div className="grid gap-2">
+          </FormField>
+          <FormField>
             <Label>From</Label>
             <Select value={fromId} onValueChange={setFromId}>
               <SelectTrigger className="bg-white">
@@ -107,8 +108,8 @@ export function LinkDialog({
                     ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="grid gap-2">
+          </FormField>
+          <FormField>
             <Label>To Type</Label>
             <Select value={toType} onValueChange={(v) => { setToType(v); setToId("") }}>
               <SelectTrigger className="bg-white">
@@ -119,8 +120,8 @@ export function LinkDialog({
                 <SelectItem value="event">Event</SelectItem>
               </SelectContent>
             </Select>
-          </div>
-          <div className="grid gap-2">
+          </FormField>
+          <FormField>
             <Label>To</Label>
             <Select value={toId} onValueChange={setToId}>
               <SelectTrigger className="bg-white">
@@ -140,8 +141,8 @@ export function LinkDialog({
                     ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="grid gap-2">
+          </FormField>
+          <FormField>
             <Label htmlFor="link-relation">Relation</Label>
             <Input
               id="link-relation"
@@ -150,8 +151,8 @@ export function LinkDialog({
               placeholder="RELATED"
               className="bg-white"
             />
-          </div>
-        </div>
+          </FormField>
+        </FormGrid>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel

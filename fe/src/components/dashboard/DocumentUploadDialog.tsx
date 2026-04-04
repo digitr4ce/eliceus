@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -55,8 +56,8 @@ export function DocumentUploadDialog({
             Create a new document to annotate.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
-          <div className="grid gap-2">
+        <FormGrid>
+          <FormField>
             <Label htmlFor="upload-title">Title (optional)</Label>
             <Input
               id="upload-title"
@@ -64,8 +65,8 @@ export function DocumentUploadDialog({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="My document"
             />
-          </div>
-          <div className="grid gap-2">
+          </FormField>
+          <FormField>
             <Label htmlFor="upload-body">Body</Label>
             <Textarea
               id="upload-body"
@@ -74,8 +75,8 @@ export function DocumentUploadDialog({
               placeholder="Paste or type the text you want to annotate..."
               className="min-h-[200px]"
             />
-          </div>
-        </div>
+          </FormField>
+        </FormGrid>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel

@@ -64,6 +64,7 @@ eliceus/
 - UI primitives live in `components/ui/`, domain components in `components/dashboard/`
 - All API hooks are in `api/knowledge.ts`
 - `cn()` from `@/lib/utils` for className merging
+- **Reusable container components**: When a pattern of `<div>` with repeated Tailwind classes emerges (e.g., cards, form grids, empty states), extract it into a reusable component in `components/ui/`. Prefer `<Card>`, `<FormField>`, `<FormGrid>`, `<TextPreview>`, `<EmptyState>`, and `<LegendBadge>` over raw divs with Tailwind class strings. Custom React components for layout containers are encouraged over inline "Tailwind vomit".
 
 ### Backend
 - Layered architecture: endpoints → services → repositories → models

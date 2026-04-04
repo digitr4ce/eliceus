@@ -21,6 +21,7 @@ import {
 import { AppError } from "@/api/errors"
 import { useGraphQuery } from "@/api/knowledge"
 import { getLayoutedElements } from "@/components/graphLayout"
+import { LegendBadge } from "@/components/ui/legend-badge"
 import type { GraphEdge, GraphExport, GraphNode } from "@/types"
 
 function getNodeBackground(label: GraphNode["label"]): string {
@@ -102,15 +103,9 @@ export function GraphView() {
         <Background gap={16} size={1} color={slate.slate7} />
       </ReactFlow>
       <div className="absolute top-4 left-4 flex gap-2">
-         <div className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shadow-sm border" style={{ background: slate.slate1, borderColor: slate.slate5, color: slate.slate12 }}>
-           <div className="h-2 w-2 rounded-full border" style={{ background: sky.sky3, borderColor: sky.sky9 }} /> Document
-         </div>
-         <div className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shadow-sm border" style={{ background: slate.slate1, borderColor: slate.slate5, color: slate.slate12 }}>
-           <div className="h-2 w-2 rounded-full border" style={{ background: green.green3, borderColor: green.green9 }} /> Entity
-         </div>
-         <div className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shadow-sm border" style={{ background: slate.slate1, borderColor: slate.slate5, color: slate.slate12 }}>
-           <div className="h-2 w-2 rounded-full border" style={{ background: amber.amber3, borderColor: amber.amber9 }} /> Event
-         </div>
+         <LegendBadge dotColor={sky.sky3} dotBorderColor={sky.sky9}>Document</LegendBadge>
+         <LegendBadge dotColor={green.green3} dotBorderColor={green.green9}>Entity</LegendBadge>
+         <LegendBadge dotColor={amber.amber3} dotBorderColor={amber.amber9}>Event</LegendBadge>
       </div>
     </div>
   )

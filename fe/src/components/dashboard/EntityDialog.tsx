@@ -11,8 +11,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { TextPreview } from "@/components/ui/text-preview"
 import type { TextSelection } from "@/hooks/useSelection"
 
 type EntityDialogProps = {
@@ -64,8 +66,8 @@ export function EntityDialog({
             Create an entity from the selected text.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
-          <div className="grid gap-2">
+        <FormGrid>
+          <FormField>
             <Label htmlFor="entity-label">Label (optional)</Label>
             <Input
               id="entity-label"
@@ -73,8 +75,8 @@ export function EntityDialog({
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Auto-uses selection text"
             />
-          </div>
-          <div className="grid gap-2">
+          </FormField>
+          <FormField>
             <Label htmlFor="entity-type">Type</Label>
             <Input
               id="entity-type"
@@ -82,13 +84,13 @@ export function EntityDialog({
               onChange={(e) => setType(e.target.value)}
               placeholder="Person, Organization, Location..."
             />
-          </div>
+          </FormField>
           {selection && (
-            <div className="rounded-md border bg-muted px-3 py-2 text-xs text-muted-foreground">
+            <TextPreview>
               &ldquo;{selection.text}&rdquo; [{selection.start}, {selection.end}]
-            </div>
+            </TextPreview>
           )}
-        </div>
+        </FormGrid>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel

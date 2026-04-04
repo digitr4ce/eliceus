@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { EmptyState } from "@/components/ui/empty-state"
 import { Separator } from "@/components/ui/separator"
 import type { Entity, Event, Span } from "@/types"
 
@@ -66,7 +67,7 @@ export function SidebarPanel({ spans, entities, events }: SidebarPanelProps) {
         <Separator className="my-2" />
         <div className="space-y-2">
           {spans.length === 0 && (
-            <p className="text-xs text-muted-foreground">No spans yet.</p>
+            <EmptyState>No spans yet.</EmptyState>
           )}
           {spans.slice(0, 20).map((span) => (
             <ItemCard
@@ -83,7 +84,7 @@ export function SidebarPanel({ spans, entities, events }: SidebarPanelProps) {
         <Separator className="my-2" />
         <div className="space-y-2">
           {entities.length === 0 && (
-            <p className="text-xs text-muted-foreground">No entities yet.</p>
+            <EmptyState>No entities yet.</EmptyState>
           )}
           {entities.slice(0, 20).map((entity) => (
             <ItemCard
@@ -100,7 +101,7 @@ export function SidebarPanel({ spans, entities, events }: SidebarPanelProps) {
         <Separator className="my-2" />
         <div className="space-y-2">
           {events.length === 0 && (
-            <p className="text-xs text-muted-foreground">No events yet.</p>
+            <EmptyState>No events yet.</EmptyState>
           )}
           {events.slice(0, 20).map((event) => (
             <ItemCard
