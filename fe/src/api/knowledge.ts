@@ -43,6 +43,7 @@ function mutationRetry(failureCount: number, error: unknown): boolean {
 }
 
 export const knowledgeQueryKeys = {
+  allDocuments: ["documents"] as const,
   graph: ["graph"] as const,
   documentSpansPrefix: (documentId: number) =>
     ["documents", documentId, "spans"] as const,
@@ -120,6 +121,24 @@ export async function getGraph(): Promise<GraphExport> {
   return fetchJson<GraphExport>(`${API_URL}/graph`)
 }
 
+export async function listEntities(
+  limit = 500,
+  offset = 0,
+): Promise<Entity[]> {
+  return fetchJson<Entity[]>(
+    `${API_URL}/entities?limit=${limit}&offset=${offset}`,
+  )
+}
+
+export async function listEvents(
+  limit = 500,
+  offset = 0,
+): Promise<Event[]> {
+  return fetchJson<Event[]>(
+    `${API_URL}/events?limit=${limit}&offset=${offset}`,
+  )
+}
+
 export function useGraphQuery() {
   return useQuery({
     queryKey: knowledgeQueryKeys.graph,
@@ -130,6 +149,66 @@ export function useGraphQuery() {
         throw toAppError(error)
       }
     },
+    retry: queryRetry,
+  })
+}
+
+export function useDocumentsQuery() {
+  return useQuery({
+    queryKey: knowledgeQueryKeys.allDocuments,
+    queryFn: async () => {
+      try {
+        return await listDocuments(500, 0)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: queryRetry,
+  })
+}
+
+export function useDocumentEntitiesQuery(
+  documentId: number | null,
+  limit = 500,
+  offset = 0,
+) {
+  return useQuery({
+    queryKey:
+      documentId === null
+        ? ["documents", "none", "entities", limit, offset]
+        : ["documents", documentId, "entities", limit, offset],
+    queryFn: () => {
+      if (documentId === null) {
+        return Promise.resolve([] as Entity[])
+      }
+      return fetchJson<Entity[]>(
+        `${API_URL}/documents/${documentId}/entities?limit=${limit}&offset=${offset}`,
+      )
+    },
+    enabled: documentId !== null,
+    retry: queryRetry,
+  })
+}
+
+export function useDocumentEventsQuery(
+  documentId: number | null,
+  limit = 500,
+  offset = 0,
+) {
+  return useQuery({
+    queryKey:
+      documentId === null
+        ? ["documents", "none", "events", limit, offset]
+        : ["documents", documentId, "events", limit, offset],
+    queryFn: () => {
+      if (documentId === null) {
+        return Promise.resolve([] as Event[])
+      }
+      return fetchJson<Event[]>(
+        `${API_URL}/documents/${documentId}/events?limit=${limit}&offset=${offset}`,
+      )
+    },
+    enabled: documentId !== null,
     retry: queryRetry,
   })
 }
@@ -167,6 +246,7 @@ export function useCreateDocumentMutation() {
     },
     retry: mutationRetry,
     onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allDocuments })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
     },
   })
@@ -225,6 +305,9 @@ export function useCreateEntityFromSpanMutation() {
       await queryClient.invalidateQueries({
         queryKey: knowledgeQueryKeys.documentSpansPrefix(payload.document_id),
       })
+      await queryClient.invalidateQueries({
+        queryKey: ["documents", payload.document_id, "entities"],
+      })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
     },
   })
@@ -269,6 +352,9 @@ export function useCreateEventFromSpanMutation() {
     onSettled: async (_data, _error, payload) => {
       await queryClient.invalidateQueries({
         queryKey: knowledgeQueryKeys.documentSpansPrefix(payload.document_id),
+      })
+      await queryClient.invalidateQueries({
+        queryKey: ["documents", payload.document_id, "events"],
       })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
     },

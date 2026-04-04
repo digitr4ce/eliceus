@@ -1,112 +1,182 @@
 import { useState } from "react"
 
 import { API_URL } from "@/api/config"
-import { useDocumentSpansQuery } from "@/api/knowledge"
+import {
+  useDocumentEntitiesQuery,
+  useDocumentEventsQuery,
+  useDocumentSpansQuery,
+  useDocumentsQuery,
+} from "@/api/knowledge"
 import { GraphView } from "@/components/GraphView"
-import { DocumentWorkspace } from "@/components/dashboard/DocumentWorkspace"
-import { EntityPanel } from "@/components/dashboard/EntityPanel"
-import { EventPanel } from "@/components/dashboard/EventPanel"
-import { LinkPanel } from "@/components/dashboard/LinkPanel"
-import { SpanPanel } from "@/components/dashboard/SpanPanel"
+import { DocumentPanel } from "@/components/dashboard/DocumentPanel"
+import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog"
+import { DocumentViewer } from "@/components/dashboard/DocumentViewer"
+import { EntityDialog } from "@/components/dashboard/EntityDialog"
+import { EventDialog } from "@/components/dashboard/EventDialog"
+import { LinkDialog } from "@/components/dashboard/LinkDialog"
+import { SelectionMenu } from "@/components/dashboard/SelectionMenu"
+import { SidebarPanel } from "@/components/dashboard/SidebarPanel"
 import { Button } from "@/components/ui/button"
 import { useSelection } from "@/hooks/useSelection"
-import type { Document, Entity, Event } from "@/types"
+import type { Document } from "@/types"
+
+type DialogType = "entity" | "event" | "link" | null
 
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState<"annotate" | "graph">("annotate")
   const [document, setDocument] = useState<Document | null>(null)
-  const [entities, setEntities] = useState<Entity[]>([])
-  const [events, setEvents] = useState<Event[]>([])
   const [status, setStatus] = useState<string | null>(null)
+  const [openDialog, setOpenDialog] = useState<DialogType>(null)
+  const [showUploadDialog, setShowUploadDialog] = useState(false)
 
   const {
     selectionRef,
     selection,
-    selectionSummary,
     handleSelection,
     clearSelection,
   } = useSelection()
+
+  const documentsQuery = useDocumentsQuery()
+  const documents = documentsQuery.data ?? []
   const spansQuery = useDocumentSpansQuery(document?.id ?? null, 200, 0)
   const spans = spansQuery.data ?? []
+  const entitiesQuery = useDocumentEntitiesQuery(document?.id ?? null)
+  const entities = entitiesQuery.data ?? []
+  const eventsQuery = useDocumentEventsQuery(document?.id ?? null)
+  const events = eventsQuery.data ?? []
+
+  const handleDialogOpen = (type: DialogType) => {
+    setOpenDialog(type)
+  }
+
+  const handleDialogClose = () => {
+    setOpenDialog(null)
+    clearSelection()
+  }
+
+  const handleSelectDocument = (doc: Document) => {
+    setDocument(doc)
+    clearSelection()
+  }
+
+  const handleDocumentCreated = async () => {
+    await documentsQuery.refetch()
+    clearSelection()
+  }
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_#f5f1ff,_#ffffff_55%)] px-6 py-10">
-      <div className="mx-auto max-w-6xl space-y-8">
-        <header className="space-y-2">
+    <div className="flex h-screen flex-col bg-background">
+      <header className="flex shrink-0 items-center justify-between border-b px-6 py-3">
+        <div className="flex items-center gap-4">
           <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
-            Eliceus Studio
+            Eliceus
           </p>
-          <h1 className="text-3xl font-semibold tracking-tight">
-            Annotate text into entities, events, and links
-          </h1>
-          <p className="text-sm text-muted-foreground">API base URL: {API_URL}</p>
-          <div className="flex gap-2 pt-4">
+          <div className="flex gap-2">
             <Button
               variant={activeTab === "annotate" ? "default" : "outline"}
+              size="sm"
               onClick={() => setActiveTab("annotate")}
             >
               Annotator
             </Button>
             <Button
               variant={activeTab === "graph" ? "default" : "outline"}
+              size="sm"
               onClick={() => setActiveTab("graph")}
             >
-              Graph Visualization
+              Graph
             </Button>
           </div>
-          {status && <p className="pt-2 text-sm text-muted-foreground">{status}</p>}
-        </header>
+        </div>
+        <p className="text-xs text-muted-foreground">{API_URL}</p>
+      </header>
 
-        {activeTab === "annotate" && (
-          <>
-            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-              <DocumentWorkspace
-                document={document}
-                selectionRef={selectionRef}
-                selectionSummary={selectionSummary}
-                onSelectionChange={handleSelection}
-                onDocumentReady={async (nextDocument) => {
-                  setDocument(nextDocument)
-                  setEntities([])
-                  setEvents([])
-                  clearSelection()
-                }}
-                onStatus={setStatus}
-              />
+      {status && (
+        <div className="shrink-0 border-b px-6 py-2 text-xs text-muted-foreground">
+          {status}
+        </div>
+      )}
 
-              <div className="space-y-6">
-                <EntityPanel
-                  documentId={document?.id ?? null}
-                  selection={selection}
-                  entities={entities}
-                  onEntityCreated={async (entity) => {
-                    setEntities((prev) => [entity, ...prev])
-                  }}
-                  onStatus={setStatus}
-                />
+      {activeTab === "annotate" && (
+        <div className="flex min-h-0 flex-1 gap-4 p-4">
+          <div className="flex shrink-0 w-60 flex-col rounded-lg border bg-card p-4">
+            <DocumentPanel
+              documents={documents}
+              selectedId={document?.id ?? null}
+              onSelect={handleSelectDocument}
+              onUpload={() => setShowUploadDialog(true)}
+            />
+          </div>
 
-                <EventPanel
-                  documentId={document?.id ?? null}
-                  selection={selection}
-                  events={events}
-                  onEventCreated={async (eventItem) => {
-                    setEvents((prev) => [eventItem, ...prev])
-                  }}
-                  onStatus={setStatus}
-                />
+          <div className="flex min-w-0 flex-1 rounded-lg border bg-card p-4">
+            <DocumentViewer
+              document={document}
+              selectionRef={selectionRef}
+              onSelectionChange={handleSelection}
+              onEntity={() => handleDialogOpen("entity")}
+              onEvent={() => handleDialogOpen("event")}
+              onLink={() => handleDialogOpen("link")}
+            />
+          </div>
 
-                <LinkPanel onStatus={setStatus} />
-              </div>
-            </div>
+          <div className="flex shrink-0 w-72 flex-col rounded-lg border bg-card p-4 overflow-y-auto">
+            <SidebarPanel
+              spans={spans}
+              entities={entities}
+              events={events}
+            />
+          </div>
+        </div>
+      )}
 
-            <div className="grid gap-6 lg:grid-cols-3">
-              <SpanPanel spans={spans} />
-            </div>
-          </>
-        )}
+      {activeTab === "graph" && (
+        <div className="flex min-h-0 flex-1">
+          <GraphView />
+        </div>
+      )}
 
-        {activeTab === "graph" && <GraphView />}
-      </div>
-    </main>
+      <SelectionMenu
+        selection={selection}
+        onEntity={() => handleDialogOpen("entity")}
+        onEvent={() => handleDialogOpen("event")}
+        onLink={() => handleDialogOpen("link")}
+      />
+
+      <DocumentUploadDialog
+        open={showUploadDialog}
+        onOpenChange={setShowUploadDialog}
+        onDocumentCreated={handleDocumentCreated}
+      />
+
+      <EntityDialog
+        documentId={document?.id ?? null}
+        selection={selection}
+        open={openDialog === "entity"}
+        onOpenChange={(open) => {
+          if (!open) handleDialogClose()
+        }}
+        onStatus={setStatus}
+      />
+
+      <EventDialog
+        documentId={document?.id ?? null}
+        selection={selection}
+        open={openDialog === "event"}
+        onOpenChange={(open) => {
+          if (!open) handleDialogClose()
+        }}
+        onStatus={setStatus}
+      />
+
+      <LinkDialog
+        entities={entities}
+        events={events}
+        open={openDialog === "link"}
+        onOpenChange={(open) => {
+          if (!open) handleDialogClose()
+        }}
+        onStatus={setStatus}
+      />
+    </div>
   )
 }

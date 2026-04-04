@@ -1,7 +1,9 @@
 from typing import Iterable
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import Entity, Event
 from app.repositories.age import exec_cypher, fetch_cypher
 
 
@@ -121,6 +123,7 @@ async def get_entity_ids_for_spans(
     )
     return [int(value) for value in rows if value is not None]
 
+
 async def fetch_full_graph(session: AsyncSession) -> dict[str, list]:
     nodes_raw = await fetch_cypher(session, "MATCH (n) RETURN n")
     edges_raw = await fetch_cypher(session, "MATCH ()-[r]->() RETURN r")
@@ -128,18 +131,137 @@ async def fetch_full_graph(session: AsyncSession) -> dict[str, list]:
     nodes = []
     for n in nodes_raw:
         if isinstance(n, dict):
-             nodes.append({"id": n["id"], "label": n["label"], "properties": n.get("properties", {})})
+            nodes.append(
+                {
+                    "id": n["id"],
+                    "label": n["label"],
+                    "properties": n.get("properties", {}),
+                }
+            )
 
     edges = []
     for e in edges_raw:
         if isinstance(e, dict):
-             edges.append({
-                 "id": e["id"],
-                 "label": e["label"],
-                 "start_id": e["start_id"],
-                 "end_id": e["end_id"],
-                 "properties": e.get("properties", {})
-             })
+            edges.append(
+                {
+                    "id": e["id"],
+                    "label": e["label"],
+                    "start_id": e["start_id"],
+                    "end_id": e["end_id"],
+                    "properties": e.get("properties", {}),
+                }
+            )
 
     return {"nodes": nodes, "edges": edges}
 
+
+async def list_entities_for_document(
+    session: AsyncSession,
+    document_id: int,
+    limit: int = 500,
+    offset: int = 0,
+) -> list[Entity]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (d:Document {id: $doc_id})-[m:MENTIONS]->(e:Entity)
+        RETURN DISTINCT e.id
+        ORDER BY e.id DESC
+        """,
+        {"doc_id": document_id},
+    )
+    entity_ids = [int(value) for value in rows if value is not None]
+    if not entity_ids:
+        return []
+    result = await session.execute(
+        select(Entity)
+        .where(Entity.id.in_(entity_ids))
+        .order_by(Entity.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def list_events_for_document(
+    session: AsyncSession,
+    document_id: int,
+    limit: int = 500,
+    offset: int = 0,
+) -> list[Event]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (e:Event)-[:OCCURS_IN]->(d:Document {id: $doc_id})
+        RETURN DISTINCT e.id
+        ORDER BY e.id DESC
+        """,
+        {"doc_id": document_id},
+    )
+    event_ids = [int(value) for value in rows if value is not None]
+    if not event_ids:
+        return []
+    result = await session.execute(
+        select(Event)
+        .where(Event.id.in_(event_ids))
+        .order_by(Event.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def list_entities_for_document(
+    session: AsyncSession,
+    document_id: int,
+    limit: int = 500,
+    offset: int = 0,
+) -> list[Entity]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (d:Document {id: $doc_id})-[m:MENTIONS]->(e:Entity)
+        RETURN DISTINCT e.id
+        ORDER BY e.id DESC
+        """,
+        {"doc_id": document_id},
+    )
+    entity_ids = [int(value) for value in rows if value is not None]
+    if not entity_ids:
+        return []
+    result = await session.execute(
+        select(Entity)
+        .where(Entity.id.in_(entity_ids))
+        .order_by(Entity.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def list_events_for_document(
+    session: AsyncSession,
+    document_id: int,
+    limit: int = 500,
+    offset: int = 0,
+) -> list[Event]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (e:Event)-[:OCCURS_IN]->(d:Document {id: $doc_id})
+        RETURN DISTINCT e.id
+        ORDER BY e.id DESC
+        """,
+        {"doc_id": document_id},
+    )
+    event_ids = [int(value) for value in rows if value is not None]
+    if not event_ids:
+        return []
+    result = await session.execute(
+        select(Event)
+        .where(Event.id.in_(event_ids))
+        .order_by(Event.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
