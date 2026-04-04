@@ -1,6 +1,7 @@
 import { FileText, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/ui/empty-state"
 import type { Document } from "@/types"
 
 type DocumentPanelProps = {
@@ -26,7 +27,7 @@ export function DocumentPanel({
       </div>
       <div className="flex-1 space-y-1 overflow-y-auto pr-1">
         {documents.length === 0 && (
-          <p className="text-xs text-muted-foreground">No documents yet.</p>
+          <EmptyState>No documents yet.</EmptyState>
         )}
         {documents.map((doc) => (
           <button
