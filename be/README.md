@@ -1,4 +1,4 @@
-# Mini User & Project Management API (Backend)
+# Eliceus API (Backend)
 
 ## Run
 

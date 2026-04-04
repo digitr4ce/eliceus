@@ -1,8 +1,8 @@
 [tool.poetry]
-name = "mini-user-project-api"
+name = "eliceus"
 version = "0.1.0"
-description = "Mini User & Project Management API"
-authors = ["Liviu <liviu@YYYYYY.com>"]
+description = "Eliade + Deceneus. NLP tool. Knowledge graphs, RAG, OCR."
+authors = ["digitr4ce <digitr4ce@gmail.com>"]
 readme = "README.md"
 packages = [{ include = "app" }]
 

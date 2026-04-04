@@ -1,7 +1,7 @@
 services:
   db:
     build:
-      context: .
+      context: ./be
       dockerfile: deploy/db/Dockerfile
     restart: unless-stopped
     command: ["postgres", "-c", "shared_preload_libraries=age"]
@@ -17,11 +17,11 @@ services:
       start_period: 10s
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./deploy/db/init:/docker-entrypoint-initdb.d
+      - ./be/deploy/db/init:/docker-entrypoint-initdb.d
 
   api:
     build:
-      context: .
+      context: ./be
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV}
@@ -37,7 +37,7 @@ services:
 
   fe:
     build:
-      context: ../fe
+      context: ./fe
     restart: unless-stopped
     environment:
       VITE_API_URL: http://localhost:${HOST_PORT:-8000}

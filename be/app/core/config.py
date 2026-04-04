@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
-    PROJECT_NAME: str = "Mini User & Project Management API"
+    PROJECT_NAME: str = "Eliceus API"
     API_VERSION: str = "v1"
     API_PORT: int = 8000
     BACKEND_CORS_ORIGINS: list[str] = [
@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     DATABASE_HOST: str = "db"
     DATABASE_PORT: int = 5432
-    DATABASE_NAME: str = "projman"
+    DATABASE_NAME: str = "eliceus"
     DATABASE_USER: str = "postgres"
     DATABASE_PASSWORD: str = "postgres"
     SQLALCHEMY_ASYNC_DATABASE_URI: Optional[str] = None

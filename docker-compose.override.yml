@@ -5,7 +5,7 @@ services:
 
   api:
     build:
-      context: .
+      context: ./be
       target: builder
     command:
       - /bin/bash
@@ -14,10 +14,10 @@ services:
     ports:
       - "127.0.0.1:${HOST_PORT:-8000}:${API_PORT:-8000}"
     volumes:
-      - ./app:/app/app
-      - ./alembic:/app/alembic
-      - ./alembic.ini:/app/alembic.ini
-      - ./deploy:/app/deploy
+      - ./be/app:/app/app
+      - ./be/alembic:/app/alembic
+      - ./be/alembic.ini:/app/alembic.ini
+      - ./be/deploy:/app/deploy
     environment:
       APP_ENV: dev
 
@@ -28,7 +28,8 @@ services:
       - npm run dev -- --host 0.0.0.0 --port ${FE_PORT:-5173}
     ports:
       - "127.0.0.1:${FE_EXTERNAL_PORT:-5173}:${FE_PORT:-5173}"
-    # volumes:
-    #   - ../fe:/app
+    volumes:
+      - ./fe:/app
+      - /app/node_modules
     environment:
       CHOKIDAR_USEPOLLING: "1"
