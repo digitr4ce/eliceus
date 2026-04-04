@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 
 export type TextSelection = {
   text: string
@@ -27,13 +27,6 @@ export function useSelection() {
     setSelection({ text: selectedText, start, end })
   }, [])
 
-  const selectionSummary = useMemo(() => {
-    if (!selection) {
-      return "Select any text in the document to see offsets."
-    }
-    return `"${selection.text}" [${selection.start}, ${selection.end}]`
-  }, [selection])
-
   const clearSelection = useCallback(() => {
     setSelection(null)
   }, [])
@@ -41,7 +34,6 @@ export function useSelection() {
   return {
     selectionRef,
     selection,
-    selectionSummary,
     handleSelection,
     clearSelection,
   }

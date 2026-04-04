@@ -4,5 +4,3 @@ export type Span = {
   id: number
 } & FromSpanSelection &
   Timestamped
-
-export type CreateSpanPayload = FromSpanSelection

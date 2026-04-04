@@ -7,7 +7,6 @@ import type {
   CreateDocumentPayload,
   CreateEntityFromSpanPayload,
   CreateEventFromSpanPayload,
-  CreateSpanPayload,
   Document,
   Entity,
   Event,
@@ -81,15 +80,6 @@ export async function listDocumentSpans(
   return fetchJson<Span[]>(
     `${API_URL}/documents/${documentId}/spans?limit=${limit}&offset=${offset}`,
   )
-}
-
-export async function createSpan(
-  payload: CreateSpanPayload,
-): Promise<Span> {
-  return fetchJson<Span>(`${API_URL}/spans`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  })
 }
 
 export async function createEntityFromSpan(
@@ -252,19 +242,6 @@ export function useCreateDocumentMutation() {
   })
 }
 
-export function useGetDocumentMutation() {
-  return useMutation({
-    mutationFn: async (id: number) => {
-      try {
-        return await getDocument(id)
-      } catch (error: unknown) {
-        throw toAppError(error)
-      }
-    },
-    retry: mutationRetry,
-  })
-}
-
 export function useCreateEntityFromSpanMutation() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -357,50 +334,6 @@ export function useCreateEventFromSpanMutation() {
         queryKey: ["documents", payload.document_id, "events"],
       })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
-    },
-  })
-}
-
-export function useCreateSpanMutation() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (payload: CreateSpanPayload) => {
-      try {
-        return await createSpan(payload)
-      } catch (error: unknown) {
-        throw toAppError(error)
-      }
-    },
-    retry: mutationRetry,
-    onMutate: async (payload: CreateSpanPayload) => {
-      const spansPrefix = knowledgeQueryKeys.documentSpansPrefix(payload.document_id)
-      await queryClient.cancelQueries({ queryKey: spansPrefix })
-      const optimisticSpanId = -Date.now()
-      const optimisticSpan: Span = {
-        id: optimisticSpanId,
-        document_id: payload.document_id,
-        start_offset: payload.start_offset,
-        end_offset: payload.end_offset,
-        text: payload.text,
-        created_at: new Date().toISOString(),
-      }
-      queryClient.setQueriesData<Span[]>({ queryKey: spansPrefix }, (current) => {
-        if (!current) return current
-        if (current.some((span) => span.start_offset === payload.start_offset && span.end_offset === payload.end_offset && span.text === payload.text)) {
-          return current
-        }
-        return [optimisticSpan, ...current]
-      })
-      return { spansPrefix }
-    },
-    onError: (_error, _payload, context) => {
-      if (!context) return
-      queryClient.invalidateQueries({ queryKey: context.spansPrefix })
-    },
-    onSettled: async (_data, _error, payload) => {
-      await queryClient.invalidateQueries({
-        queryKey: knowledgeQueryKeys.documentSpansPrefix(payload.document_id),
-      })
     },
   })
 }
