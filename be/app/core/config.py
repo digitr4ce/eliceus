@@ -10,8 +10,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     PROJECT_NAME: str = "Eliceus API"
-    API_VERSION: str = "v1"
-    API_PORT: int = 8000
     BACKEND_CORS_ORIGINS: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -28,7 +26,6 @@ class Settings(BaseSettings):
     SQLALCHEMY_ECHO: bool = False
     DB_POOL_SIZE: int = 5
     DB_POOL_MAX_OVERFLOW: int = 2
-    DB_STATEMENT_CACHE_SIZE: int = 0
 
     @field_validator("SQLALCHEMY_ASYNC_DATABASE_URI", mode="after")
     def assemble_async_db_connection(
@@ -63,6 +60,7 @@ class Settings(BaseSettings):
                 path=f"{values.data.get('DATABASE_NAME') or ''}",
             )
         )
+
 
 settings = Settings(
     _env_file=os.environ.get("ENV_FILE", ".env"),

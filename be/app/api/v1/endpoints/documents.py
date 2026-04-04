@@ -62,34 +62,3 @@ async def list_document_events(
     return await graph.list_events_for_document(
         session, document_id=document_id, limit=limit, offset=offset
     )
-
-
-@router.get("/{document_id}/spans", response_model=list[SpanRead])
-async def list_document_spans(
-    document_id: int, session: SessionDep, limit: int = 200, offset: int = 0
-) -> list[Span]:
-    await get_document_or_404(session, document_id)
-    results = await spans.list_spans_for_document(
-        session, document_id=document_id, limit=limit, offset=offset
-    )
-    return results
-
-
-@router.get("/{document_id}/entities", response_model=list[EntityRead])
-async def list_document_entities(
-    document_id: int, session: SessionDep, limit: int = 500, offset: int = 0
-) -> list[Entity]:
-    await get_document_or_404(session, document_id)
-    return await graph.list_entities_for_document(
-        session, document_id=document_id, limit=limit, offset=offset
-    )
-
-
-@router.get("/{document_id}/events", response_model=list[EventRead])
-async def list_document_events(
-    document_id: int, session: SessionDep, limit: int = 500, offset: int = 0
-) -> list[Event]:
-    await get_document_or_404(session, document_id)
-    return await graph.list_events_for_document(
-        session, document_id=document_id, limit=limit, offset=offset
-    )
