@@ -1,5 +1,12 @@
 import re
+import tempfile
+from pathlib import Path
 
+from langchain_community.document_loaders import (
+    TextLoader,
+    UnstructuredHTMLLoader,
+    UnstructuredMarkdownLoader,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Document, Entity, Event, Span
@@ -43,6 +50,53 @@ async def create_document(
     await session.commit()
     await session.refresh(document)
     return document
+
+
+async def update_document(
+    session: AsyncSession, document: Document, title: str | None, body: str
+) -> Document:
+    document.title = title
+    document.body = body
+    session.add(document)
+    await session.commit()
+    await session.refresh(document)
+    return document
+
+
+def load_file_content(file_path: Path, filename: str) -> str:
+    suffix = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    loader_map = {
+        "txt": TextLoader,
+        "md": UnstructuredMarkdownLoader,
+        "markdown": UnstructuredMarkdownLoader,
+        "html": UnstructuredHTMLLoader,
+        "htm": UnstructuredHTMLLoader,
+    }
+    loader_cls = loader_map.get(suffix)
+    if not loader_cls:
+        raise ValueError(f"Unsupported file type: .{suffix}")
+    loader = loader_cls(str(file_path))
+    documents = loader.load()
+    return "\n".join(doc.page_content for doc in documents)
+
+
+async def upload_document(
+    session: AsyncSession, file_content: bytes, filename: str
+) -> Document:
+    suffix = Path(filename).suffix.lower()
+    if suffix not in (".txt", ".md", ".markdown", ".html", ".htm"):
+        raise ValueError(f"Unsupported file type: {suffix}")
+    title = Path(filename).stem or None
+    with tempfile.NamedTemporaryFile(
+        delete=False, suffix=suffix, prefix="eliceus_upload_"
+    ) as tmp:
+        tmp.write(file_content)
+        tmp_path = Path(tmp.name)
+    try:
+        body = load_file_content(tmp_path, filename)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    return await create_document(session, title=title, body=body)
 
 
 async def create_span(

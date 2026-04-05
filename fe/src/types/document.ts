@@ -10,3 +10,8 @@ export type CreateDocumentPayload = {
   title?: string | null
   body: string
 }
+
+export type UpdateDocumentPayload = {
+  title?: string | null
+  body: string
+}

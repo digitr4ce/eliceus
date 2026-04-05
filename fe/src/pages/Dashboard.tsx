@@ -65,6 +65,11 @@ export function Dashboard() {
     clearSelection()
   }
 
+  const handleDocumentUpdated = async (updatedDoc: Document) => {
+    setDocument(updatedDoc)
+    clearSelection()
+  }
+
   return (
     <div className="flex h-screen flex-col bg-background">
       <header className="flex shrink-0 items-center justify-between border-b px-6 py-3">
@@ -114,6 +119,7 @@ export function Dashboard() {
               document={document}
               selectionRef={selectionRef}
               onSelectionChange={handleSelection}
+              onDocumentUpdated={handleDocumentUpdated}
             />
           </Card>
 

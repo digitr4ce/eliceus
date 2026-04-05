@@ -1,11 +1,18 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, UploadFile
 
 from app.api.deps import get_document_or_404
 from app.db.db import SessionDep
 from app.models import Document, Entity, Event, Span
 from app.repositories import documents, spans
 from app.repositories import graph
-from app.schemas import DocumentCreate, DocumentRead, EntityRead, EventRead, SpanRead
+from app.schemas import (
+    DocumentCreate,
+    DocumentRead,
+    DocumentUpdate,
+    EntityRead,
+    EventRead,
+    SpanRead,
+)
 from app.services import knowledge
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -19,9 +26,32 @@ async def create_document(payload: DocumentCreate, session: SessionDep) -> Docum
     return document
 
 
+@router.post("/upload", response_model=DocumentRead)
+async def upload_document_endpoint(file: UploadFile, session: SessionDep) -> Document:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Filename is required.")
+    content = await file.read()
+    try:
+        document = await knowledge.upload_document(session, content, file.filename)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return document
+
+
 @router.get("/{document_id}", response_model=DocumentRead)
 async def get_document(document_id: int, session: SessionDep) -> Document:
     document = await get_document_or_404(session, document_id)
+    return document
+
+
+@router.put("/{document_id}", response_model=DocumentRead)
+async def update_document_endpoint(
+    document_id: int, payload: DocumentUpdate, session: SessionDep
+) -> Document:
+    document = await get_document_or_404(session, document_id)
+    document = await knowledge.update_document(
+        session, document=document, title=payload.title, body=payload.body
+    )
     return document
 
 

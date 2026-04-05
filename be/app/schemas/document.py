@@ -9,6 +9,11 @@ class DocumentCreate(BaseModel):
     body: str
 
 
+class DocumentUpdate(BaseModel):
+    title: Optional[str] = None
+    body: str
+
+
 class DocumentRead(DocumentCreate):
     id: int
     created_at: datetime

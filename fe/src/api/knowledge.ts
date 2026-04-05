@@ -13,6 +13,7 @@ import type {
   GraphExport,
   LinkCreate,
   Span,
+  UpdateDocumentPayload,
 } from "@/types"
 
 const MAX_QUERY_RETRIES = 2
@@ -70,6 +71,41 @@ export async function listDocuments(
   return fetchJson<Document[]>(
     `${API_URL}/documents?limit=${limit}&offset=${offset}`,
   )
+}
+
+export async function updateDocument(
+  id: number,
+  payload: UpdateDocumentPayload,
+): Promise<Document> {
+  return fetchJson<Document>(`${API_URL}/documents/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function uploadDocument(file: File): Promise<Document> {
+  const formData = new FormData()
+  formData.append("file", file)
+  const response = await fetch(`${API_URL}/documents/upload`, {
+    method: "POST",
+    body: formData,
+  })
+  if (!response.ok) {
+    const contentType = response.headers.get("content-type") ?? ""
+    let detail = ""
+    if (contentType.includes("application/json")) {
+      try {
+        const data = await response.json()
+        detail = data.detail ?? ""
+      } catch {
+        detail = ""
+      }
+    } else {
+      detail = await response.text()
+    }
+    throw AppError.api(response.status, detail)
+  }
+  return (await response.json()) as Document
 }
 
 export async function listDocumentSpans(
@@ -230,6 +266,42 @@ export function useCreateDocumentMutation() {
     mutationFn: async (payload: CreateDocumentPayload) => {
       try {
         return await createDocument(payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allDocuments })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+    },
+  })
+}
+
+export function useUpdateDocumentMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: number; payload: UpdateDocumentPayload }) => {
+      try {
+        return await updateDocument(id, payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allDocuments })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+    },
+  })
+}
+
+export function useUploadDocumentMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (file: File) => {
+      try {
+        return await uploadDocument(file)
       } catch (error: unknown) {
         throw toAppError(error)
       }

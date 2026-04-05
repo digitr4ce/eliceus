@@ -12,7 +12,7 @@ export type {
   KnowledgeNode,
   CreateKnowledgeNodeFromSpanPayload,
 } from "./common"
-export type { Document, CreateDocumentPayload } from "./document"
+export type { Document, CreateDocumentPayload, UpdateDocumentPayload } from "./document"
 export type { Span } from "./span"
 export type { LinkCreate } from "./link"
 export type { GraphNode, GraphEdge, GraphExport } from "./graph"
