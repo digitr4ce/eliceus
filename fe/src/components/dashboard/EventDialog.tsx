@@ -98,6 +98,7 @@ export function EventDialog({
           <Button
             onClick={handleSubmit}
             disabled={!documentId || !selection?.text || createEventMutation.isPending}
+            variant="outline"
           >
             {createEventMutation.isPending ? "Creating..." : "Create Event"}
           </Button>

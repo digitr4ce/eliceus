@@ -79,10 +79,10 @@ export function LinkDialog({
           <FormField>
             <Label>From Type</Label>
             <Select value={fromType} onValueChange={(v) => { setFromType(v); setFromId("") }}>
-              <SelectTrigger className="bg-white">
+              <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent className="bg-white">
+              <SelectContent>
                 <SelectItem value="entity">Entity</SelectItem>
                 <SelectItem value="event">Event</SelectItem>
               </SelectContent>
@@ -91,10 +91,10 @@ export function LinkDialog({
           <FormField>
             <Label>From</Label>
             <Select value={fromId} onValueChange={setFromId}>
-              <SelectTrigger className="bg-white">
+              <SelectTrigger>
                 <SelectValue placeholder={`Select ${fromType}`} />
               </SelectTrigger>
-              <SelectContent className="bg-white">
+              <SelectContent>
                 {fromType === "entity"
                   ? entities.map((e) => (
                       <SelectItem key={e.id} value={String(e.id)}>
@@ -112,10 +112,10 @@ export function LinkDialog({
           <FormField>
             <Label>To Type</Label>
             <Select value={toType} onValueChange={(v) => { setToType(v); setToId("") }}>
-              <SelectTrigger className="bg-white">
+              <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent className="bg-white">
+              <SelectContent>
                 <SelectItem value="entity">Entity</SelectItem>
                 <SelectItem value="event">Event</SelectItem>
               </SelectContent>
@@ -124,10 +124,10 @@ export function LinkDialog({
           <FormField>
             <Label>To</Label>
             <Select value={toId} onValueChange={setToId}>
-              <SelectTrigger className="bg-white">
+              <SelectTrigger>
                 <SelectValue placeholder={`Select ${toType}`} />
               </SelectTrigger>
-              <SelectContent className="bg-white">
+              <SelectContent>
                 {toType === "entity"
                   ? entities.map((e) => (
                       <SelectItem key={e.id} value={String(e.id)}>

@@ -98,6 +98,7 @@ export function EntityDialog({
           <Button
             onClick={handleSubmit}
             disabled={!documentId || !selection?.text || createEntityMutation.isPending}
+            variant="outline"
           >
             {createEntityMutation.isPending ? "Creating..." : "Create Entity"}
           </Button>
