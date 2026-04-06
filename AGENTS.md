@@ -30,30 +30,97 @@ eliceus/
 │   ├── src/
 │   │   ├── main.tsx             # Entry point
 │   │   ├── App.tsx              # Renders <Dashboard />
-│   │   ├── api/                 # API layer (client, hooks, config)
+│   │   ├── api/
+│   │   │   ├── client.ts        # HTTP client
+│   │   │   ├── config.ts        # API config
+│   │   │   ├── errors.ts        # Error handling
+│   │   │   └── knowledge.ts     # API hooks (TanStack Query)
 │   │   ├── components/
 │   │   │   ├── ui/              # shadcn/ui primitives
+│   │   │   │   ├── button.tsx
+│   │   │   │   ├── card.tsx
+│   │   │   │   ├── collapsible.tsx
+│   │   │   │   ├── dialog.tsx
+│   │   │   │   ├── empty-state.tsx
+│   │   │   │   ├── form-field.tsx
+│   │   │   │   ├── input.tsx
+│   │   │   │   ├── label.tsx
+│   │   │   │   ├── legend-badge.tsx
+│   │   │   │   ├── select.tsx
+│   │   │   │   ├── separator.tsx
+│   │   │   │   ├── text-preview.tsx
+│   │   │   │   ├── textarea.tsx
+│   │   │   │   └── tooltip.tsx
 │   │   │   ├── dashboard/       # Domain components
+│   │   │   │   ├── DocumentPanel.tsx
+│   │   │   │   ├── DocumentUploadDialog.tsx
+│   │   │   │   ├── DocumentViewer.tsx
+│   │   │   │   ├── EntityDialog.tsx
+│   │   │   │   ├── EventDialog.tsx
+│   │   │   │   ├── LinkDialog.tsx
+│   │   │   │   ├── SelectionMenu.tsx
+│   │   │   │   └── SidebarPanel.tsx
 │   │   │   └── GraphView.tsx    # React Flow visualization
-│   │   ├── hooks/               # Custom hooks (useSelection)
+│   │   ├── hooks/
+│   │   │   └── useSelection.ts  # Text selection hook
 │   │   ├── lib/utils.ts         # cn() utility
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
-│   │   └── types/               # TypeScript type definitions
+│   │   ├── types/
+│   │   │   ├── common.ts
+│   │   │   ├── document.ts
+│   │   │   ├── graph.ts
+│   │   │   ├── index.ts         # Barrel export
+│   │   │   ├── link.ts
+│   │   │   └── span.ts
+│   │   └── components/graphLayout.ts  # Dagre auto-layout
 │   └── ...
 ├── be/                          # Backend (FastAPI)
 │   ├── app/
-│   │   ├── main.py              # FastAPI app entry
-│   │   ├── api/v1/endpoints/    # Route handlers
+│   │   ├── main.py              # FastAPI app entry + lifespan
+│   │   ├── api/
+│   │   │   ├── deps.py          # Dependency injection (get_document_or_404)
+│   │   │   └── v1/
+│   │   │       ├── api.py       # Router assembly
+│   │   │       └── endpoints/
+│   │   │           ├── documents.py  # CRUD + upload + nested resources
+│   │   │           ├── spans.py      # Span creation
+│   │   │           ├── entities.py   # Entity CRUD from spans
+│   │   │           ├── events.py     # Event CRUD from spans
+│   │   │           ├── links.py      # Link creation (graph edges)
+│   │   │           └── graph.py      # Full graph export
 │   │   ├── core/config.py       # Pydantic settings
 │   │   ├── db/db.py             # Engine, session, connection
-│   │   ├── models/              # SQLModel definitions
-│   │   ├── repositories/        # Data access (incl. AGE Cypher)
-│   │   ├── schemas/             # Pydantic schemas
-│   │   └── services/knowledge.py # Business logic
-│   ├── alembic/                 # Database migrations
+│   │   ├── models/
+│   │   │   ├── document.py
+│   │   │   ├── span.py
+│   │   │   ├── entity.py
+│   │   │   ├── event.py
+│   │   │   └── types.py
+│   │   ├── repositories/
+│   │   │   ├── documents.py     # Relational document queries
+│   │   │   ├── spans.py         # Relational span queries
+│   │   │   ├── graph.py         # AGE Cypher graph operations
+│   │   │   └── age.py           # (legacy/alias)
+│   │   ├── schemas/
+│   │   │   ├── common.py        # Mixin base classes (KnowledgeNodeCreate, TimestampedRead)
+│   │   │   ├── document.py
+│   │   │   ├── span.py
+│   │   │   ├── entity.py
+│   │   │   ├── event.py
+│   │   │   ├── links.py
+│   │   │   ├── graph.py
+│   │   │   └── __init__.py
+│   │   └── services/
+│   │       └── knowledge.py     # Business logic orchestration
 │   ├── tests/
+│   │   ├── conftest.py
+│   │   └── test_api_validation.py
 │   └── deploy/                  # Docker, startup scripts
-└── ...
+├── docker-compose.yml           # Full stack (dev)
+├── docker-compose.override.yml  # Dev overrides (hot-reload)
+├── docker-compose.prod.yml      # Production config
+├── docker-compose.local.yml     # DB only (local dev)
+└── env.example                  # Environment template
 ```
 
 ## Conventions
@@ -79,9 +146,9 @@ eliceus/
 ```bash
 cd fe
 npm run dev        # Start dev server
-npm run build      # Production build
+npm run build      # Production build (tsc + vite)
 npm run lint       # ESLint
-npm run typecheck  # TypeScript check
+npm run preview    # Preview production build
 ```
 
 ### Backend
