@@ -63,13 +63,13 @@ export function DocumentViewer({
   if (isEditing && document) {
     return (
       <div className="flex h-full w-full flex-col">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex shrink-0 items-center justify-between">
           <h2 className="text-sm font-semibold">Edit Document</h2>
           <span className="text-xs text-muted-foreground">
             Document #{document.id}
           </span>
         </div>
-        <FormGrid className="flex-1 overflow-y-auto">
+        <FormGrid className="flex-1 min-h-0 overflow-y-auto">
           <FormField>
             <Label htmlFor="edit-title">Title (optional)</Label>
             <Input
@@ -86,11 +86,11 @@ export function DocumentViewer({
               value={editBody}
               onChange={(e) => setEditBody(e.target.value)}
               placeholder="Edit the document text..."
-              className="min-h-[300px] flex-1"
+              className="min-h-[200px] flex-1"
             />
           </FormField>
         </FormGrid>
-        <div className="flex justify-end gap-2 mt-3">
+        <div className="mt-3 flex shrink-0 justify-end gap-2">
           <Button variant="outline" size="sm" onClick={handleCancelEdit}>
             <X className="w-4 h-4 mr-1" />
             Cancel
@@ -130,7 +130,7 @@ export function DocumentViewer({
         onMouseUp={onSelectionChange}
         onKeyUp={onSelectionChange}
         onTouchEnd={onSelectionChange}
-        className="w-full h-full select-text overflow-auto whitespace-pre-wrap rounded-lg border border-foreground/10 bg-white p-4 text-sm leading-relaxed shadow-sm"
+        className="flex-1 min-h-0 w-full select-text overflow-auto whitespace-pre-wrap rounded-lg border bg-white p-4 text-sm leading-relaxed shadow-sm"
       >
         {document?.body || "Select or create a document to begin annotating."}
       </div>

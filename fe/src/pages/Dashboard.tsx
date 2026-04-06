@@ -1,5 +1,7 @@
 import { useState } from "react"
 
+import { Columns2, Rows2 } from "lucide-react"
+
 import { API_URL } from "@/api/config"
 import {
   useDocumentEntitiesQuery,
@@ -8,9 +10,9 @@ import {
   useDocumentsQuery,
 } from "@/api/knowledge"
 import { GraphView } from "@/components/GraphView"
+import { AnnotateView } from "@/components/dashboard/AnnotateView"
 import { DocumentPanel } from "@/components/dashboard/DocumentPanel"
 import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog"
-import { DocumentViewer } from "@/components/dashboard/DocumentViewer"
 import { EntityDialog } from "@/components/dashboard/EntityDialog"
 import { EventDialog } from "@/components/dashboard/EventDialog"
 import { LinkDialog } from "@/components/dashboard/LinkDialog"
@@ -18,6 +20,7 @@ import { SelectionMenu } from "@/components/dashboard/SelectionMenu"
 import { SidebarPanel } from "@/components/dashboard/SidebarPanel"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { useAIAnnotation } from "@/hooks/useAIAnnotation"
 import { useSelection } from "@/hooks/useSelection"
 import type { Document } from "@/types"
 
@@ -29,6 +32,7 @@ export function Dashboard() {
   const [status, setStatus] = useState<string | null>(null)
   const [openDialog, setOpenDialog] = useState<DialogType>(null)
   const [showUploadDialog, setShowUploadDialog] = useState(false)
+  const [layoutMode, setLayoutMode] = useState<"stacked" | "sidebyside">("stacked")
 
   const {
     selectionRef,
@@ -36,6 +40,25 @@ export function Dashboard() {
     handleSelection,
     clearSelection,
   } = useSelection()
+
+  const {
+    config,
+    promptConfig,
+    prompt,
+    setPrompt,
+    isLoading,
+    error,
+    results,
+    textareaRef,
+    updateConfig,
+    updatePromptConfig,
+    addEntityType,
+    removeEntityType,
+    addEventType,
+    removeEventType,
+    insertAtCursor,
+    runExtraction,
+  } = useAIAnnotation(document?.body)
 
   const documentsQuery = useDocumentsQuery()
   const documents = documentsQuery.data ?? []
@@ -94,6 +117,28 @@ export function Dashboard() {
             </Button>
           </div>
         </div>
+
+        {activeTab === "annotate" && (
+          <div className="flex items-center gap-1 rounded-md border p-0.5">
+            <Button
+              variant={layoutMode === "stacked" ? "default" : "ghost"}
+              size="icon-xs"
+              onClick={() => setLayoutMode("stacked")}
+              title="Stacked layout"
+            >
+              <Rows2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant={layoutMode === "sidebyside" ? "default" : "ghost"}
+              size="icon-xs"
+              onClick={() => setLayoutMode("sidebyside")}
+              title="Side-by-side layout"
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+
         <p className="text-xs text-muted-foreground">{API_URL}</p>
       </header>
 
@@ -114,12 +159,20 @@ export function Dashboard() {
             />
           </Card>
 
-          <Card className="flex min-w-0 flex-1">
-            <DocumentViewer
+          <Card className="flex min-w-0 flex-1 overflow-y-auto">
+            <AnnotateView
               document={document}
               selectionRef={selectionRef}
               onSelectionChange={handleSelection}
               onDocumentUpdated={handleDocumentUpdated}
+              prompt={prompt}
+              onPromptChange={setPrompt}
+              isLoading={isLoading}
+              error={error}
+              results={results}
+              textareaRef={textareaRef}
+              onRunExtraction={runExtraction}
+              layoutMode={layoutMode}
             />
           </Card>
 
@@ -128,6 +181,15 @@ export function Dashboard() {
               spans={spans}
               entities={entities}
               events={events}
+              config={config}
+              onUpdateConfig={updateConfig}
+              promptConfig={promptConfig}
+              onUpdatePromptConfig={updatePromptConfig}
+              onAddEntityType={addEntityType}
+              onRemoveEntityType={removeEntityType}
+              onAddEventType={addEventType}
+              onRemoveEventType={removeEventType}
+              onInsertToken={insertAtCursor}
             />
           </Card>
         </div>
