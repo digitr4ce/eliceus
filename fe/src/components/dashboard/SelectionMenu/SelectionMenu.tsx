@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import type { TextSelection } from "@/hooks/useSelection"
+import { TEXT_XS } from "@/lib/constants"
 
 type SelectionMenuProps = {
   selection: TextSelection | null
@@ -11,52 +12,60 @@ type SelectionMenuProps = {
   onLink: () => void
 }
 
+interface MenuPosition {
+  top: number
+  left: number
+}
+
+function measurePosition(): MenuPosition | null {
+  const range = window.getSelection()?.getRangeAt(0)
+  if (!range) return null
+
+  const rect = range.getBoundingClientRect()
+  const menuWidth = 220
+
+  return {
+    top: rect.top + window.scrollY - 8,
+    left: Math.min(
+      rect.left + rect.width / 2 - menuWidth / 2,
+      window.innerWidth - menuWidth - 16,
+    ),
+  }
+}
+
 export function SelectionMenu({
   selection,
   onEntity,
   onEvent,
   onLink,
 }: SelectionMenuProps) {
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  const [position, setPosition] = useState<MenuPosition | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
+  // Measure position from DOM when selection changes.
+  // DOM measurement requires an effect; position is inherently a side-effect of selection.
+  /* eslint-disable react-hooks/set-state-in-effect -- DOM measurement requires effect */
+  useLayoutEffect(() => {
     if (!selection || !selection.text.trim()) {
       setPosition(null)
       return
     }
-
-    const range = window.getSelection()?.getRangeAt(0)
-    if (!range) return
-
-    const rect = range.getBoundingClientRect()
-    const menuWidth = 220
-
-    setPosition({
-      top: rect.top + window.scrollY - 8,
-      left: Math.min(
-        rect.left + rect.width / 2 - menuWidth / 2,
-        window.innerWidth - menuWidth - 16,
-      ),
-    })
+    setPosition(measurePosition())
   }, [selection])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!position || !menuRef.current) return
 
     const rect = menuRef.current.getBoundingClientRect()
     if (rect.top < 0) {
       setPosition((prev) =>
-        prev
-          ? {
-              ...prev,
-              top: prev.top + Math.abs(rect.top) + 8,
-            }
-          : null,
+        prev ? { ...prev, top: prev.top + Math.abs(rect.top) + 8 } : null,
       )
     }
   }, [position])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
+  // Dismiss on outside click.
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -78,7 +87,7 @@ export function SelectionMenu({
         left: Math.max(8, position.left),
       }}
     >
-      <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+      <div className={`px-2 py-1.5 ${TEXT_XS} font-medium text-muted-foreground`}>
         Create knowledge graph element
       </div>
       <Separator className="my-1" />
@@ -87,7 +96,7 @@ export function SelectionMenu({
           variant="ghost"
           size="sm"
           onClick={onEntity}
-          className="w-full justify-start text-xs"
+          className={`w-full justify-start ${TEXT_XS}`}
         >
           Entity
         </Button>
@@ -95,7 +104,7 @@ export function SelectionMenu({
           variant="ghost"
           size="sm"
           onClick={onEvent}
-          className="w-full justify-start text-xs"
+          className={`w-full justify-start ${TEXT_XS}`}
         >
           Event
         </Button>
@@ -103,7 +112,7 @@ export function SelectionMenu({
           variant="ghost"
           size="sm"
           onClick={onLink}
-          className="w-full justify-start text-xs"
+          className={`w-full justify-start ${TEXT_XS}`}
         >
           Link
         </Button>

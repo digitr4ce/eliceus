@@ -1,5 +1,7 @@
 import { useState } from "react"
 
+import { toast } from "sonner"
+
 import { useCreateEventFromSpanMutation } from "@/api/knowledge"
 import { AppError } from "@/api/errors"
 import { Button } from "@/components/ui/button"
@@ -22,7 +24,6 @@ type EventDialogProps = {
   selection: TextSelection | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onStatus: (status: string | null) => void
 }
 
 export function EventDialog({
@@ -30,7 +31,6 @@ export function EventDialog({
   selection,
   open,
   onOpenChange,
-  onStatus,
 }: EventDialogProps) {
   const [label, setLabel] = useState("")
   const [type, setType] = useState("")
@@ -38,7 +38,6 @@ export function EventDialog({
 
   const handleSubmit = async () => {
     if (!documentId || !selection) return
-    onStatus(null)
     try {
       await createEventMutation.mutateAsync({
         document_id: documentId,
@@ -48,12 +47,14 @@ export function EventDialog({
         label: label || null,
         type: type || null,
       })
-      onStatus("Event created.")
+      toast.success("Event created.")
       onOpenChange(false)
       setLabel("")
       setType("")
     } catch (error: unknown) {
-      onStatus(AppError.fromUnknown(error).message)
+      const msg = AppError.fromUnknown(error).message
+      console.error(msg)
+      toast.error("Failed to create event", { description: msg })
     }
   }
 

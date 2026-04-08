@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import {
   ReactFlow,
   useNodesState,
@@ -13,7 +13,6 @@ import "@xyflow/react/dist/style.css"
 import {
   amber,
   green,
-  red,
   sky,
   slate,
 } from "@radix-ui/colors"
@@ -21,8 +20,10 @@ import {
 import { AppError } from "@/api/errors"
 import { useGraphQuery } from "@/api/knowledge"
 import { getLayoutedElements } from "@/components/graphLayout"
+import { ErrorBanner } from "@/components/ui/error-banner"
 import { LegendBadge } from "@/components/ui/legend-badge"
 import type { GraphEdge, GraphExport, GraphNode } from "@/types"
+import { toast } from "sonner"
 
 function getNodeBackground(label: GraphNode["label"]): string {
   if (label === "Document") return sky.sky3
@@ -34,8 +35,20 @@ function getNodeBackground(label: GraphNode["label"]): string {
 export function GraphView() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
-  const [error, setError] = useState<string | null>(null)
   const graphQuery = useGraphQuery()
+  const previousError = useRef<string | null>(null)
+
+  const errorMessage = useMemo(
+    () => graphQuery.error ? AppError.fromUnknown(graphQuery.error).message : null,
+    [graphQuery.error],
+  )
+
+  useEffect(() => {
+    if (errorMessage && errorMessage !== previousError.current) {
+      toast.error("Failed to load graph", { description: errorMessage })
+    }
+    previousError.current = errorMessage
+  }, [errorMessage])
 
   useEffect(() => {
     if (!graphQuery.data) return
@@ -76,16 +89,8 @@ export function GraphView() {
     setEdges(layouted.edges)
   }, [graphQuery.data, setEdges, setNodes])
 
-  useEffect(() => {
-    if (!graphQuery.error) {
-      setError(null)
-      return
-    }
-    setError(AppError.fromUnknown(graphQuery.error).message)
-  }, [graphQuery.error])
-
   if (graphQuery.isPending) return <div className="flex h-[600px] w-full items-center justify-center rounded-lg border bg-white shadow-sm text-sm text-muted-foreground animate-pulse">Loading graph visualization...</div>
-  if (error) return <div className="flex h-[600px] w-full items-center justify-center rounded-lg border bg-white shadow-sm text-sm" style={{ color: red.red9 }}>Error: {error}</div>
+  if (errorMessage) return <div className="flex h-[600px] w-full items-center justify-center rounded-lg border bg-white shadow-sm"><ErrorBanner message={errorMessage} /></div>
 
   return (
     <div className="h-[650px] w-full rounded-xl border border-foreground/10 bg-white shadow-md overflow-hidden relative">

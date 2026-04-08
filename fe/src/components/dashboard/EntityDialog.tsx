@@ -1,5 +1,7 @@
 import { useState } from "react"
 
+import { toast } from "sonner"
+
 import { useCreateEntityFromSpanMutation } from "@/api/knowledge"
 import { AppError } from "@/api/errors"
 import { Button } from "@/components/ui/button"
@@ -22,7 +24,6 @@ type EntityDialogProps = {
   selection: TextSelection | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onStatus: (status: string | null) => void
 }
 
 export function EntityDialog({
@@ -30,7 +31,6 @@ export function EntityDialog({
   selection,
   open,
   onOpenChange,
-  onStatus,
 }: EntityDialogProps) {
   const [label, setLabel] = useState("")
   const [type, setType] = useState("")
@@ -38,7 +38,6 @@ export function EntityDialog({
 
   const handleSubmit = async () => {
     if (!documentId || !selection) return
-    onStatus(null)
     try {
       await createEntityMutation.mutateAsync({
         document_id: documentId,
@@ -48,12 +47,14 @@ export function EntityDialog({
         label: label || null,
         type: type || null,
       })
-      onStatus("Entity created.")
+      toast.success("Entity created.")
       onOpenChange(false)
       setLabel("")
       setType("")
     } catch (error: unknown) {
-      onStatus(AppError.fromUnknown(error).message)
+      const msg = AppError.fromUnknown(error).message
+      console.error(msg)
+      toast.error("Failed to create entity", { description: msg })
     }
   }
 

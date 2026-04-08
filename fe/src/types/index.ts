@@ -16,6 +16,7 @@ export type { Document, CreateDocumentPayload, UpdateDocumentPayload } from "./d
 export type { Span } from "./span"
 export type { LinkCreate } from "./link"
 export type { GraphNode, GraphEdge, GraphExport } from "./graph"
+export type { AIConfig, ExtractionResult, PromptConfig } from "./ai"
 
 export type Entity = KnowledgeNode
 export type Event = KnowledgeNode

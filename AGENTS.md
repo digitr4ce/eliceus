@@ -9,6 +9,7 @@ Eliceus is a **knowledge graph annotation tool**. Users upload documents, select
 ### Frontend (`fe/`)
 - **React 19** + TypeScript + Vite 8
 - **UI**: shadcn/ui (Radix UI primitives), Tailwind CSS 3.4, CVA, Lucide React
+- **Notifications**: Sonner toasts
 - **State**: TanStack React Query 5
 - **Graph**: @xyflow/react (React Flow) + dagre (auto-layout)
 - **Fonts**: Geist Variable
@@ -42,30 +43,61 @@ eliceus/
 │   │   │   │   ├── collapsible.tsx
 │   │   │   │   ├── dialog.tsx
 │   │   │   │   ├── empty-state.tsx
+│   │   │   │   ├── error-banner.tsx
 │   │   │   │   ├── form-field.tsx
 │   │   │   │   ├── input.tsx
 │   │   │   │   ├── label.tsx
 │   │   │   │   ├── legend-badge.tsx
 │   │   │   │   ├── select.tsx
 │   │   │   │   ├── separator.tsx
+│   │   │   │   ├── sonner.tsx
+│   │   │   │   ├── tabs.tsx
 │   │   │   │   ├── text-preview.tsx
 │   │   │   │   ├── textarea.tsx
 │   │   │   │   └── tooltip.tsx
-│   │   │   ├── dashboard/       # Domain components
-│   │   │   │   ├── DocumentPanel.tsx
-│   │   │   │   ├── DocumentUploadDialog.tsx
-│   │   │   │   ├── DocumentViewer.tsx
-│   │   │   │   ├── EntityDialog.tsx
-│   │   │   │   ├── EventDialog.tsx
-│   │   │   │   ├── LinkDialog.tsx
-│   │   │   │   ├── SelectionMenu.tsx
-│   │   │   │   └── SidebarPanel.tsx
+│   │   │   ├── dashboard/       # Domain components (each in its own folder)
+│   │   │   │   ├── AIConfigPanel/
+│   │   │   │   │   └── AIConfigPanel.tsx
+│   │   │   │   ├── AIExtractionsPanel/
+│   │   │   │   │   ├── AIExtractionsPanel.tsx
+│   │   │   │   │   └── ResultsSection.tsx
+│   │   │   │   ├── AnnotateView/
+│   │   │   │   │   ├── AnnotateView.tsx
+│   │   │   │   │   └── PanelHeader.tsx
+│   │   │   │   ├── DocumentPanel/
+│   │   │   │   │   └── DocumentPanel.tsx
+│   │   │   │   ├── DocumentUploadDialog/
+│   │   │   │   │   └── DocumentUploadDialog.tsx
+│   │   │   │   ├── DocumentViewer/
+│   │   │   │   │   ├── constants.ts
+│   │   │   │   │   └── DocumentViewer.tsx
+│   │   │   │   ├── EntityDialog.tsx          # Single component, no folder needed
+│   │   │   │   ├── EventDialog/
+│   │   │   │   │   └── EventDialog.tsx
+│   │   │   │   ├── LinkDialog/
+│   │   │   │   │   └── LinkDialog.tsx
+│   │   │   │   ├── PromptConfigPanel/
+│   │   │   │   │   ├── PromptConfigPanel.tsx
+│   │   │   │   │   └── TokenBadge.tsx
+│   │   │   │   ├── SelectionMenu/
+│   │   │   │   │   ├── constants.ts
+│   │   │   │   │   └── SelectionMenu.tsx
+│   │   │   │   └── SidebarPanel/
+│   │   │   │       ├── constants.ts
+│   │   │   │       ├── ItemCard.tsx
+│   │   │   │       ├── Section.tsx
+│   │   │   │       └── SidebarPanel.tsx
 │   │   │   └── GraphView.tsx    # React Flow visualization
+│   │   ├── lib/
+│   │   │   ├── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
+│   │   │   └── utils.ts         # cn() utility
 │   │   ├── hooks/
-│   │   │   └── useSelection.ts  # Text selection hook
-│   │   ├── lib/utils.ts         # cn() utility
+│   │   │   ├── useAIAnnotation.ts  # AI annotation state + LLM calls
+│   │   │   └── useSelection.ts     # Text selection hook
+│   │   ├── lib/                 # Utilities (see below)
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
 │   │   ├── types/
+│   │   │   ├── ai.ts
 │   │   │   ├── common.ts
 │   │   │   ├── document.ts
 │   │   │   ├── graph.ts
@@ -131,7 +163,12 @@ eliceus/
 - UI primitives live in `components/ui/`, domain components in `components/dashboard/`
 - All API hooks are in `api/knowledge.ts`
 - `cn()` from `@/lib/utils` for className merging
-- **Reusable container components**: When a pattern of `<div>` with repeated Tailwind classes emerges (e.g., cards, form grids, empty states), extract it into a reusable component in `components/ui/`. Prefer `<Card>`, `<FormField>`, `<FormGrid>`, `<TextPreview>`, `<EmptyState>`, and `<LegendBadge>` over raw divs with Tailwind class strings. Custom React components for layout containers are encouraged over inline "Tailwind vomit".
+- **Constants organization**: Move constants to their own files. Component-specific constants go in a `constants.ts` file in the component's directory. Shared constants used across multiple components go in `src/lib/constants.ts`.
+- **Component organization**: Any file in the dashboard folder that includes multiple components should be split up as follows: create a folder with the name of the main component and inside add a file for each component. For example: `SidebarPanel` would be the folder name, and `ItemCard.tsx` and `Section.tsx` would be files, as well as `SidebarPanel.tsx`.
+- **Reusable container components**: When a pattern of `<div>` with repeated Tailwind classes emerges (e.g., cards, form grids, empty states), extract it into a reusable component in `components/ui/`. Prefer `<Card>`, `<FormField>`, `<FormGrid>`, `<TextPreview>`, `<EmptyState>`, `<ErrorBanner>`, and `<LegendBadge>` over raw divs with Tailwind class strings. Custom React components for layout containers are encouraged over inline "Tailwind vomit".
+- **Notifications**: Use `toast` from `sonner` for all user-facing success/error feedback. Keep `console.error` for debugging. Do not use status bar text for errors.
+- **Collapsible flex-grow pattern**: When building collapsible sections where open sections should expand to fill freed space, use `flex min-h-0 flex-col` on the Collapsible wrapper with conditional `flex-1` (open) or `flex-[0_0_auto]` (closed). The parent container must be `flex min-h-0 flex-col overflow-hidden`.
+- **ESLint `react-hooks/set-state-in-effect` rule** (`eslint-plugin-react-hooks` v7+): Catches all `setState` calls directly in effect bodies. Calls inside nested callbacks (event handlers, rAF) pass lint fine. For components that inherently require DOM measurement → state update (e.g. `SelectionMenu`), use a block `/* eslint-disable react-hooks/set-state-in-effect */` around the specific effects with a comment explaining why.
 
 ### Backend
 - Layered architecture: endpoints → services → repositories → models

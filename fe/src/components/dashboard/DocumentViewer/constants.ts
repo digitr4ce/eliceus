@@ -1,0 +1,1 @@
+// No constants needed for DocumentViewer at the moment

@@ -1,0 +1,1 @@
+// No constants needed for SelectionMenu at the moment

@@ -7,7 +7,8 @@ import { FormField } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import type { PromptConfig } from "@/hooks/useAIAnnotation"
+import type { PromptConfig } from "@/types"
+import { TokenBadge } from "./TokenBadge"
 
 type PromptConfigPanelProps = {
   promptConfig: PromptConfig
@@ -83,7 +84,7 @@ export function PromptConfigPanel({
           {promptConfig.entityTypes.length === 0 && (
             <EmptyState>No entity types defined.</EmptyState>
           )}
-          {promptConfig.entityTypes.map((type) => (
+          {promptConfig.entityTypes.map((type: string) => (
             <div
               key={type}
               className="flex items-center justify-between rounded-md border bg-card px-2.5 py-1.5 text-xs"
@@ -124,7 +125,7 @@ export function PromptConfigPanel({
           {promptConfig.eventTypes.length === 0 && (
             <EmptyState>No event types defined.</EmptyState>
           )}
-          {promptConfig.eventTypes.map((type) => (
+          {promptConfig.eventTypes.map((type: string) => (
             <div
               key={type}
               className="flex items-center justify-between rounded-md border bg-card px-2.5 py-1.5 text-xs"
@@ -170,23 +171,5 @@ export function PromptConfigPanel({
         />
       </FormField>
     </div>
-  )
-}
-
-function TokenBadge({
-  label,
-  onClick,
-}: {
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="inline-flex items-center rounded-md border border-dashed border-primary/50 bg-primary/5 px-2 py-0.5 text-[10px] font-mono font-medium text-primary transition-colors hover:bg-primary/10 hover:border-primary"
-      title="Click to insert into prompt"
-    >
-      {label}
-    </button>
   )
 }

@@ -10,26 +10,25 @@ import {
   useDocumentsQuery,
 } from "@/api/knowledge"
 import { GraphView } from "@/components/GraphView"
-import { AnnotateView } from "@/components/dashboard/AnnotateView"
-import { DocumentPanel } from "@/components/dashboard/DocumentPanel"
-import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog"
+import { AnnotateView } from "@/components/dashboard/AnnotateView/AnnotateView"
 import { EntityDialog } from "@/components/dashboard/EntityDialog"
-import { EventDialog } from "@/components/dashboard/EventDialog"
-import { LinkDialog } from "@/components/dashboard/LinkDialog"
-import { SelectionMenu } from "@/components/dashboard/SelectionMenu"
-import { SidebarPanel } from "@/components/dashboard/SidebarPanel"
+import { EventDialog } from "@/components/dashboard/EventDialog/EventDialog"
+import { LinkDialog } from "@/components/dashboard/LinkDialog/LinkDialog"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { useAIAnnotation } from "@/hooks/useAIAnnotation"
 import { useSelection } from "@/hooks/useSelection"
 import type { Document } from "@/types"
+import { DocumentPanel } from "@/components/dashboard/DocumentPanel/DocumentPanel"
+import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog/DocumentUploadDialog"
+import { SelectionMenu } from "@/components/dashboard/SelectionMenu/SelectionMenu"
+import { SidebarPanel } from "@/components/dashboard/SidebarPanel/SidebarPanel"
 
 type DialogType = "entity" | "event" | "link" | null
 
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState<"annotate" | "graph">("annotate")
   const [document, setDocument] = useState<Document | null>(null)
-  const [status, setStatus] = useState<string | null>(null)
   const [openDialog, setOpenDialog] = useState<DialogType>(null)
   const [showUploadDialog, setShowUploadDialog] = useState(false)
   const [layoutMode, setLayoutMode] = useState<"stacked" | "sidebyside">("stacked")
@@ -142,12 +141,6 @@ export function Dashboard() {
         <p className="text-xs text-muted-foreground">{API_URL}</p>
       </header>
 
-      {status && (
-        <div className="shrink-0 border-b px-6 py-2 text-xs text-muted-foreground">
-          {status}
-        </div>
-      )}
-
       {activeTab === "annotate" && (
         <div className="flex min-h-0 flex-1 gap-4 p-4">
           <Card className="flex shrink-0 w-60 flex-col">
@@ -159,7 +152,7 @@ export function Dashboard() {
             />
           </Card>
 
-          <Card className="flex min-w-0 flex-1 overflow-y-auto">
+          <Card className="flex min-w-0 flex-1 overflow-hidden">
             <AnnotateView
               document={document}
               selectionRef={selectionRef}
@@ -176,7 +169,7 @@ export function Dashboard() {
             />
           </Card>
 
-          <Card className="flex shrink-0 w-72 flex-col overflow-y-auto">
+          <Card className="flex shrink-0 w-72 flex-col overflow-hidden">
             <SidebarPanel
               spans={spans}
               entities={entities}
@@ -221,7 +214,6 @@ export function Dashboard() {
         onOpenChange={(open) => {
           if (!open) handleDialogClose()
         }}
-        onStatus={setStatus}
       />
 
       <EventDialog
@@ -231,7 +223,6 @@ export function Dashboard() {
         onOpenChange={(open) => {
           if (!open) handleDialogClose()
         }}
-        onStatus={setStatus}
       />
 
       <LinkDialog
@@ -241,7 +232,6 @@ export function Dashboard() {
         onOpenChange={(open) => {
           if (!open) handleDialogClose()
         }}
-        onStatus={setStatus}
       />
     </div>
   )

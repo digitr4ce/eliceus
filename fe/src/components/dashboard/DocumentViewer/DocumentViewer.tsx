@@ -1,8 +1,10 @@
 import { useState, type RefObject } from "react"
 
 import { Pencil, Save, X } from "lucide-react"
+import { toast } from "sonner"
 
 import { useUpdateDocumentMutation } from "@/api/knowledge"
+import { AppError } from "@/api/errors"
 import { Button } from "@/components/ui/button"
 import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
@@ -57,6 +59,9 @@ export function DocumentViewer({
       onDocumentUpdated(updatedDoc)
     } catch (error: unknown) {
       console.error(error)
+      toast.error("Failed to save document", {
+        description: AppError.fromUnknown(error).message,
+      })
     }
   }
 
@@ -65,9 +70,7 @@ export function DocumentViewer({
       <div className="flex h-full w-full flex-col">
         <div className="mb-3 flex shrink-0 items-center justify-between">
           <h2 className="text-sm font-semibold">Edit Document</h2>
-          <span className="text-xs text-muted-foreground">
-            Document #{document.id}
-          </span>
+          <DocumentIdDisplay documentId={document.id} />
         </div>
         <FormGrid className="flex-1 min-h-0 overflow-y-auto">
           <FormField>
@@ -116,9 +119,7 @@ export function DocumentViewer({
             {document.title || `Document #${document.id}`}
           </h2>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">
-              Document #{document.id}
-            </span>
+            <DocumentIdDisplay documentId={document.id} />
             <Button variant="ghost" size="sm" onClick={handleStartEdit}>
               <Pencil className="w-4 h-4" />
             </Button>
@@ -135,5 +136,14 @@ export function DocumentViewer({
         {document?.body || "Select or create a document to begin annotating."}
       </div>
     </div>
+  )
+}
+
+// Extracted component for document ID display
+function DocumentIdDisplay({ documentId }: { documentId: number }) {
+  return (
+    <span className="text-sm text-muted-foreground">
+      Document #{documentId}
+    </span>
   )
 }

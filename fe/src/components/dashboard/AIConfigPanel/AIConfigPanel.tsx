@@ -3,7 +3,8 @@ import { Key, Globe, Cpu } from "lucide-react"
 import { FormField } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import type { AIConfig } from "@/hooks/useAIAnnotation"
+import type { AIConfig } from "@/types"
+import { TEXT_XS_MUTED } from "@/lib/constants"
 
 type AIConfigPanelProps = {
   config: AIConfig
@@ -56,7 +57,7 @@ export function AIConfigPanel({ config, onUpdate }: AIConfigPanelProps) {
         />
       </FormField>
 
-      <p className="text-[10px] text-muted-foreground">
+      <p className={TEXT_XS_MUTED}>
         Configuration is saved locally in your browser.
       </p>
     </div>

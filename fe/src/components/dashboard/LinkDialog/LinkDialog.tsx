@@ -1,5 +1,7 @@
 import { useState } from "react"
 
+import { toast } from "sonner"
+
 import { AppError } from "@/api/errors"
 import { useCreateLinkMutation } from "@/api/knowledge"
 import { Button } from "@/components/ui/button"
@@ -28,7 +30,6 @@ type LinkDialogProps = {
   events: Event[]
   open: boolean
   onOpenChange: (open: boolean) => void
-  onStatus: (status: string | null) => void
 }
 
 export function LinkDialog({
@@ -36,7 +37,6 @@ export function LinkDialog({
   events,
   open,
   onOpenChange,
-  onStatus,
 }: LinkDialogProps) {
   const [linkRelation, setLinkRelation] = useState("RELATED")
   const [fromType, setFromType] = useState("entity")
@@ -47,7 +47,6 @@ export function LinkDialog({
 
   const handleSubmit = async () => {
     if (!fromId || !toId) return
-    onStatus(null)
     try {
       await createLinkMutation.mutateAsync({
         from_type: fromType,
@@ -56,13 +55,15 @@ export function LinkDialog({
         to_id: Number.parseInt(toId, 10),
         relation: linkRelation,
       })
-      onStatus("Link created.")
+      toast.success("Link created.")
       onOpenChange(false)
       setFromId("")
       setToId("")
       setLinkRelation("RELATED")
     } catch (error: unknown) {
-      onStatus(AppError.fromUnknown(error).message)
+      const msg = AppError.fromUnknown(error).message
+      console.error(msg)
+      toast.error("Failed to create link", { description: msg })
     }
   }
 

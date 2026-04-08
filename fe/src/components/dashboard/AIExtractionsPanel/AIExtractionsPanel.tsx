@@ -1,11 +1,11 @@
-import { Loader2, Play, AlertCircle, CheckCircle2, ChevronDown } from "lucide-react"
+import { Loader2, Play, CheckCircle2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Separator } from "@/components/ui/separator"
+import { ErrorBanner } from "@/components/ui/error-banner"
 import { Textarea } from "@/components/ui/textarea"
-import type { ExtractionResult } from "@/hooks/useAIAnnotation"
+import type { ExtractionResult } from "@/types"
+import { ResultsSection } from "./ResultsSection"
 
 type AIExtractionsPanelProps = {
   prompt: string
@@ -40,7 +40,7 @@ Available tokens:
 {{event_types}} - Insert configured event types
 {{instructions}} - Insert custom instructions
 {{document}} - Insert document text"
-         className="h-full w-full resize-none font-mono text-xs focus-visible:ring-0 border-none"
+           className="h-full w-full resize-none font-mono text-xs focus-visible:ring-0 "
         />
 
         <div className="mt-2 flex justify-end">
@@ -63,12 +63,7 @@ Available tokens:
           </Button>
         </div>
 
-        {error && (
-          <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive">
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        {error && <ErrorBanner message={error} className="mt-3" />}
 
         {results && (
           <div className="mt-3 space-y-2">
@@ -134,35 +129,5 @@ Available tokens:
         )}
       </div>
     </div>
-  )
-}
-
-function ResultsSection({
-  title,
-  count,
-  children,
-}: {
-  title: string
-  count: number
-  children: React.ReactNode
-}) {
-  return (
-    <Collapsible defaultOpen={count > 0}>
-      <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="w-full justify-between">
-          <span className="flex items-center gap-1.5">
-            {title}
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-              {count}
-            </span>
-          </span>
-          <ChevronDown className="h-3 w-3 transition-transform data-[state=open]:rotate-180" />
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <Separator className="my-1" />
-        <div className="space-y-1.5">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }

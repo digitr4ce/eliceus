@@ -1,13 +1,10 @@
 import { useState, type RefObject } from "react"
 
-import { ChevronDown, ChevronRight } from "lucide-react"
-
-import { DocumentViewer } from "@/components/dashboard/DocumentViewer"
-import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel"
-import { Button } from "@/components/ui/button"
+import { DocumentViewer } from "@/components/dashboard/DocumentViewer/DocumentViewer"
+import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel/AIExtractionsPanel"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
-import type { Document } from "@/types"
-import type { ExtractionResult } from "@/hooks/useAIAnnotation"
+import type { Document, ExtractionResult } from "@/types"
+import { PanelHeader } from "./PanelHeader"
 
 type AnnotateViewProps = {
   document: Document | null
@@ -22,32 +19,6 @@ type AnnotateViewProps = {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
   onRunExtraction: () => void
   layoutMode: "stacked" | "sidebyside"
-}
-
-function PanelHeader({
-  title,
-  isOpen,
-  onToggle,
-}: {
-  title: string
-  isOpen: boolean
-  onToggle: () => void
-}) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="w-full shrink-0 justify-between border-b px-3 py-2 hover:bg-muted/50"
-      onClick={onToggle}
-    >
-      <span className="text-xs font-semibold">{title}</span>
-      {isOpen ? (
-        <ChevronDown className="h-3.5 w-3.5" />
-      ) : (
-        <ChevronRight className="h-3.5 w-3.5" />
-      )}
-    </Button>
-  )
 }
 
 export function AnnotateView({

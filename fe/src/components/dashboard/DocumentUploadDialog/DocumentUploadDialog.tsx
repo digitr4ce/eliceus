@@ -1,5 +1,7 @@
 import { useState } from "react"
 
+import { toast } from "sonner"
+
 import { AppError } from "@/api/errors"
 import { useCreateDocumentMutation, useUploadDocumentMutation } from "@/api/knowledge"
 import { Button } from "@/components/ui/button"
@@ -55,6 +57,9 @@ export function DocumentUploadDialog({
       onOpenChange(false)
     } catch (error: unknown) {
       console.error(AppError.fromUnknown(error).message)
+      toast.error("Failed to create document", {
+        description: AppError.fromUnknown(error).message,
+      })
     }
   }
 
@@ -67,6 +72,9 @@ export function DocumentUploadDialog({
       onOpenChange(false)
     } catch (error: unknown) {
       console.error(AppError.fromUnknown(error).message)
+      toast.error("Failed to upload document", {
+        description: AppError.fromUnknown(error).message,
+      })
     }
   }
 
