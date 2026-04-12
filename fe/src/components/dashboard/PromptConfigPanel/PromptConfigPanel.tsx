@@ -7,12 +7,12 @@ import { FormField } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import type { PromptConfig } from "@/types"
+import type { AIConfigUpdate, PromptConfig } from "@/types"
 import { TokenBadge } from "./TokenBadge"
 
 type PromptConfigPanelProps = {
   promptConfig: PromptConfig
-  onUpdate: (updates: Partial<PromptConfig>) => void
+  onUpdate: (updates: AIConfigUpdate) => void
   onAddEntityType: (type: string) => void
   onRemoveEntityType: (type: string) => void
   onAddEventType: (type: string) => void

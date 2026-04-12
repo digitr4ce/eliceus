@@ -13,6 +13,7 @@ type AnnotateViewProps = {
   onDocumentUpdated: (updatedDoc: Document) => void
   prompt: string
   onPromptChange: (value: string) => void
+  onPromptBlur: () => void
   isLoading: boolean
   error: string | null
   results: ExtractionResult | null
@@ -28,6 +29,7 @@ export function AnnotateView({
   onDocumentUpdated,
   prompt,
   onPromptChange,
+  onPromptBlur,
   isLoading,
   error,
   results,
@@ -60,6 +62,7 @@ export function AnnotateView({
         <AIExtractionsPanel
           prompt={prompt}
           onPromptChange={onPromptChange}
+          onPromptBlur={onPromptBlur}
           isLoading={isLoading}
           error={error}
           results={results}

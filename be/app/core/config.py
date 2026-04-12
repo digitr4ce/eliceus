@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 5
     DB_POOL_MAX_OVERFLOW: int = 2
 
+    ENCRYPTION_KEY: str = ""
+    AI_MAX_RETRIES: int = 2
+
     @field_validator("SQLALCHEMY_ASYNC_DATABASE_URI", mode="after")
     def assemble_async_db_connection(
         cls, value: Optional[str], values: ValidationInfo

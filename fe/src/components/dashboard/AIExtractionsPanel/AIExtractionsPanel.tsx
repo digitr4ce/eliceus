@@ -1,4 +1,4 @@
-import { Loader2, Play, CheckCircle2 } from "lucide-react"
+import { Loader2, Play, CheckCircle2, AlertTriangle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -10,6 +10,7 @@ import { ResultsSection } from "./ResultsSection"
 type AIExtractionsPanelProps = {
   prompt: string
   onPromptChange: (value: string) => void
+  onPromptBlur: () => void
   isLoading: boolean
   error: string | null
   results: ExtractionResult | null
@@ -20,6 +21,7 @@ type AIExtractionsPanelProps = {
 export function AIExtractionsPanel({
   prompt,
   onPromptChange,
+  onPromptBlur,
   isLoading,
   error,
   results,
@@ -33,6 +35,7 @@ export function AIExtractionsPanel({
           ref={textareaRef}
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
+          onBlur={onPromptBlur}
           placeholder="Compose your extraction prompt...
 
 Available tokens:
@@ -71,6 +74,20 @@ Available tokens:
               <CheckCircle2 className="h-3.5 w-3.5" />
               Extraction complete
             </div>
+
+            {results.warnings.length > 0 && (
+              <div className="rounded-md border border-yellow-200 bg-yellow-50 p-2 text-xs text-yellow-800">
+                <div className="flex items-center gap-1.5 font-medium">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Warnings
+                </div>
+                <ul className="mt-1 list-disc pl-4">
+                  {results.warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <ResultsSection
               title="Entities"

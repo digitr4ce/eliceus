@@ -11,7 +11,15 @@ from app.db.db import get_db_connection
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await get_db_connection()
+    # Seed local model registry from env var
+    from app.ml.registry import ModelRegistry
+
+    ModelRegistry().seed_from_env()
     yield
+    # Cleanup loaded models on shutdown
+    from app.ml.registry import ModelRegistry
+
+    ModelRegistry().unload_all()
 
 
 app = FastAPI(

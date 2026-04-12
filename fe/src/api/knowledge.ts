@@ -4,14 +4,19 @@ import { API_URL } from "./config"
 import { fetchJson } from "./client"
 import { AppError } from "./errors"
 import type {
+  AIConfigRead,
+  AIConfigUpdate,
   CreateDocumentPayload,
   CreateEntityFromSpanPayload,
   CreateEventFromSpanPayload,
   Document,
   Entity,
   Event,
+  ExportFormat,
+  ExtractionResult,
   GraphExport,
   LinkCreate,
+  ModelRegistryEntry,
   Span,
   UpdateDocumentPayload,
 } from "@/types"
@@ -49,6 +54,9 @@ export const knowledgeQueryKeys = {
     ["documents", documentId, "spans"] as const,
   documentSpans: (documentId: number, limit: number, offset: number) =>
     ["documents", documentId, "spans", limit, offset] as const,
+  documentAIConfig: (documentId: number) =>
+    ["documents", documentId, "ai-config"] as const,
+  modelRegistry: ["models", "registry"] as const,
 }
 
 export async function createDocument(
@@ -162,6 +170,40 @@ export async function listEvents(
 ): Promise<Event[]> {
   return fetchJson<Event[]>(
     `${API_URL}/events?limit=${limit}&offset=${offset}`,
+  )
+}
+
+export async function getAIConfig(documentId: number): Promise<AIConfigRead> {
+  return fetchJson<AIConfigRead>(
+    `${API_URL}/documents/${documentId}/ai-config`,
+  )
+}
+
+export async function saveAIConfig(
+  documentId: number,
+  payload: AIConfigUpdate,
+): Promise<AIConfigRead> {
+  return fetchJson<AIConfigRead>(
+    `${API_URL}/documents/${documentId}/ai-config`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export async function deleteAIConfig(documentId: number): Promise<void> {
+  return fetchJson<void>(`${API_URL}/documents/${documentId}/ai-config`, {
+    method: "DELETE",
+  })
+}
+
+export async function runExtraction(
+  documentId: number,
+): Promise<ExtractionResult> {
+  return fetchJson<ExtractionResult>(
+    `${API_URL}/documents/${documentId}/extract`,
+    { method: "POST" },
   )
 }
 
@@ -423,6 +465,212 @@ export function useCreateLinkMutation() {
     retry: mutationRetry,
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+    },
+  })
+}
+
+export function useAIConfigQuery(documentId: number | null) {
+  return useQuery({
+    queryKey:
+      documentId === null
+        ? ["documents", "none", "ai-config"]
+        : knowledgeQueryKeys.documentAIConfig(documentId),
+    queryFn: () => {
+      if (documentId === null) {
+        return Promise.resolve(null)
+      }
+      return getAIConfig(documentId)
+    },
+    enabled: documentId !== null,
+    retry: queryRetry,
+  })
+}
+
+export function useSaveAIConfigMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ documentId, payload }: { documentId: number; payload: AIConfigUpdate }) => {
+      try {
+        return await saveAIConfig(documentId, payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({
+        queryKey: knowledgeQueryKeys.documentAIConfig(variables.documentId),
+      })
+    },
+  })
+}
+
+export function useDeleteAIConfigMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (documentId: number) => {
+      try {
+        return await deleteAIConfig(documentId)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async (_data, documentId) => {
+      await queryClient.invalidateQueries({
+        queryKey: knowledgeQueryKeys.documentAIConfig(documentId),
+      })
+    },
+  })
+}
+
+export function useRunExtractionMutation() {
+  return useMutation({
+    mutationFn: async (documentId: number) => {
+      try {
+        return await runExtraction(documentId)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Model Registry
+// ---------------------------------------------------------------------------
+
+export async function listModelRegistry(): Promise<ModelRegistryEntry[]> {
+  return fetchJson<ModelRegistryEntry[]>(`${API_URL}/models/registry`)
+}
+
+export async function registerModel(
+  name: string,
+  modelPath: string,
+): Promise<ModelRegistryEntry> {
+  return fetchJson<ModelRegistryEntry>(`${API_URL}/models/registry`, {
+    method: "POST",
+    body: JSON.stringify({ name, model_path: modelPath }),
+  })
+}
+
+export async function unregisterModel(name: string): Promise<void> {
+  return fetchJson<void>(`${API_URL}/models/registry/${name}`, {
+    method: "DELETE",
+  })
+}
+
+export async function loadModel(name: string): Promise<void> {
+  return fetchJson<void>(`${API_URL}/models/registry/${name}/load`, {
+    method: "POST",
+  })
+}
+
+export async function unloadModel(name: string): Promise<void> {
+  return fetchJson<void>(`${API_URL}/models/registry/${name}/unload`, {
+    method: "POST",
+  })
+}
+
+export async function exportDocument(
+  documentId: number,
+  format: ExportFormat,
+  template?: string,
+): Promise<Blob> {
+  const body: Record<string, unknown> = { format }
+  if (template) body.template = template
+
+  const response = await fetch(`${API_URL}/documents/${documentId}/export`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const detail = await response.text()
+    throw AppError.api(response.status, detail)
+  }
+  return response.blob()
+}
+
+export function useModelRegistryQuery() {
+  return useQuery({
+    queryKey: knowledgeQueryKeys.modelRegistry,
+    queryFn: async () => {
+      try {
+        return await listModelRegistry()
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: queryRetry,
+  })
+}
+
+export function useRegisterModelMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ name, path }: { name: string; path: string }) => {
+      try {
+        return await registerModel(name, path)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.modelRegistry })
+    },
+  })
+}
+
+export function useUnregisterModelMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (name: string) => {
+      try {
+        return await unregisterModel(name)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.modelRegistry })
+    },
+  })
+}
+
+export function useLoadModelMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (name: string) => {
+      try {
+        return await loadModel(name)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.modelRegistry })
+    },
+  })
+}
+
+export function useUnloadModelMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (name: string) => {
+      try {
+        return await unloadModel(name)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.modelRegistry })
     },
   })
 }

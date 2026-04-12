@@ -209,3 +209,36 @@ async def list_events_for_document(
         .limit(limit)
     )
     return list(result.scalars().all())
+
+
+async def get_entities(session: AsyncSession, document_id: int) -> list[Entity]:
+    """Get all entities for a document (for export)."""
+    return await list_entities_for_document(session, document_id, limit=100_000)
+
+
+async def get_events(session: AsyncSession, document_id: int) -> list[Event]:
+    """Get all events for a document (for export)."""
+    return await list_events_for_document(session, document_id, limit=100_000)
+
+
+async def get_relations(session: AsyncSession, document_id: int) -> list[dict]:
+    """Get all relations (edges) for a document (for export)."""
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (d:Document {id: $doc_id})
+        MATCH (a)-[r]->(b)
+        WHERE a.id IS NOT NULL AND b.id IS NOT NULL
+        RETURN a.label as source_label, b.label as target_label, r.label as relation
+        """,
+        {"doc_id": document_id},
+    )
+    return [
+        {
+            "source": row.get("source_label", ""),
+            "target": row.get("target_label", ""),
+            "relation": row.get("relation", ""),
+        }
+        for row in rows
+        if isinstance(row, dict)
+    ]

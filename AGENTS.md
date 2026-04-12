@@ -18,8 +18,14 @@ Eliceus is a **knowledge graph annotation tool**. Users upload documents, select
 ### Backend (`be/`)
 - **Python 3.12+** with FastAPI 0.116.1
 - **ORM**: SQLModel 0.0.24 / SQLAlchemy 2.0, asyncpg for async PostgreSQL
-- **Migrations**: Alembic
+- **Migrations**: Alembic (auto-generated with `file_template = %(year)d%(month).2d%(day).2d_%(rev)s_%(slug)s`, naming conventions configured in `env.py`)
 - **Graph**: Apache AGE (Cypher queries) for graph storage
+- **AI/ML**: Provider-agnostic ML framework (`app/ml/`) with `MLModelProvider` interface
+  - **Providers**: `OpenAIAPIProvider` (ChatOpenAI wrapper), `LocalProvider` (llama-cpp-python for .gguf models)
+  - **Registry**: `ModelRegistry` singleton for registering/loading local models by name
+  - **Extraction**: LangGraph StateGraph workflow (moved to `ml/tasks/extraction.py`) using provider registry
+  - **Exports**: 11 formats — JSON, CSV, Parquet, BIO/IOB2, JSONL, spaCy, GraphML, GraphSON, Cypher, Custom Jinja2
+- **Crypto**: AES-GCM encryption for API keys at rest (`cryptography` library)
 - **Package manager**: Poetry
 - **Testing**: pytest + pytest-asyncio + httpx
 
@@ -57,7 +63,7 @@ eliceus/
 │   │   │   │   └── tooltip.tsx
 │   │   │   ├── dashboard/       # Domain components (each in its own folder)
 │   │   │   │   ├── AIConfigPanel/
-│   │   │   │   │   └── AIConfigPanel.tsx
+│   │   │   │   │   └── AIConfigPanel.tsx  # Provider selector (auto/openai/local), model selection
 │   │   │   │   ├── AIExtractionsPanel/
 │   │   │   │   │   ├── AIExtractionsPanel.tsx
 │   │   │   │   │   └── ResultsSection.tsx
@@ -74,8 +80,12 @@ eliceus/
 │   │   │   │   ├── EntityDialog.tsx          # Single component, no folder needed
 │   │   │   │   ├── EventDialog/
 │   │   │   │   │   └── EventDialog.tsx
+│   │   │   │   ├── ExportDialog/
+│   │   │   │   │   └── ExportDialog.tsx       # Format selector (11 formats + custom template)
 │   │   │   │   ├── LinkDialog/
 │   │   │   │   │   └── LinkDialog.tsx
+│   │   │   │   ├── ModelRegistryPanel/
+│   │   │   │   │   └── ModelRegistryPanel.tsx  # Register/load/unload local .gguf models
 │   │   │   │   ├── PromptConfigPanel/
 │   │   │   │   │   ├── PromptConfigPanel.tsx
 │   │   │   │   │   └── TokenBadge.tsx
@@ -92,12 +102,12 @@ eliceus/
 │   │   │   ├── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
 │   │   │   └── utils.ts         # cn() utility
 │   │   ├── hooks/
-│   │   │   ├── useAIAnnotation.ts  # AI annotation state + LLM calls
+│   │   │   ├── useAIAnnotation.ts  # AI annotation state + BE API calls
 │   │   │   └── useSelection.ts     # Text selection hook
 │   │   ├── lib/                 # Utilities (see below)
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
 │   │   ├── types/
-│   │   │   ├── ai.ts
+│   │   │   ├── ai.ts            # AIConfigRead/Update, AIProvider, ModelRegistryEntry, ExportFormat, ExtractionResult
 │   │   │   ├── common.ts
 │   │   │   ├── document.ts
 │   │   │   ├── graph.ts
@@ -108,33 +118,66 @@ eliceus/
 │   └── ...
 ├── be/                          # Backend (FastAPI)
 │   ├── app/
-│   │   ├── main.py              # FastAPI app entry + lifespan
+│   │   ├── main.py              # FastAPI app entry + lifespan (seeds model registry on startup)
 │   │   ├── api/
 │   │   │   ├── deps.py          # Dependency injection (get_document_or_404)
 │   │   │   └── v1/
 │   │   │       ├── api.py       # Router assembly
 │   │   │       └── endpoints/
+│   │   │           ├── ai_config.py    # Per-document AI config CRUD
 │   │   │           ├── documents.py  # CRUD + upload + nested resources
+│   │   │           ├── extraction.py   # AI extraction endpoint
+│   │   │           ├── export.py       # Document annotation export
+│   │   │           ├── models.py       # Model registry CRUD + load/unload
 │   │   │           ├── spans.py      # Span creation
 │   │   │           ├── entities.py   # Entity CRUD from spans
 │   │   │           ├── events.py     # Event CRUD from spans
 │   │   │           ├── links.py      # Link creation (graph edges)
 │   │   │           └── graph.py      # Full graph export
-│   │   ├── core/config.py       # Pydantic settings
+│   │   ├── ai/                  # (legacy — extraction moved to ml/)
+│   │   │   ├── __init__.py
+│   │   │   ├── llm.py              # (deprecated — use ml/providers/)
+│   │   │   └── workflow.py         # (deprecated — use ml/tasks/extraction.py)
+│   │   ├── ml/                  # Provider-agnostic ML framework
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py              # MLModelProvider abstract interface
+│   │   │   ├── registry.py          # ModelRegistry singleton + build_provider_from_config()
+│   │   │   ├── providers/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── openai_api.py    # OpenAI-compatible API provider
+│   │   │   │   └── local.py         # llama-cpp-python .gguf provider
+│   │   │   ├── tasks/
+│   │   │   │   ├── __init__.py
+│   │   │   │   └── extraction.py    # LangGraph extraction workflow (provider-agnostic)
+│   │   │   └── exports/
+│   │   │       ├── __init__.py
+│   │   │       ├── base.py          # ExportStrategy interface
+│   │   │       ├── structured.py    # JSON, CSV, Parquet
+│   │   │       ├── training.py      # BIO/IOB2, JSONL, spaCy
+│   │   │       ├── graph.py         # GraphML, GraphSON, Cypher
+│   │   │       └── template.py      # Custom Jinja2 templates
+│   │   ├── core/
+│   │   │   ├── config.py       # Pydantic settings
+│   │   │   └── crypto.py       # AES-GCM encrypt/decrypt
 │   │   ├── db/db.py             # Engine, session, connection
 │   │   ├── models/
+│   │   │   ├── ai_config.py
 │   │   │   ├── document.py
 │   │   │   ├── span.py
 │   │   │   ├── entity.py
 │   │   │   ├── event.py
 │   │   │   └── types.py
 │   │   ├── repositories/
+│   │   │   ├── ai_config.py     # AI config queries
 │   │   │   ├── documents.py     # Relational document queries
 │   │   │   ├── spans.py         # Relational span queries
 │   │   │   ├── graph.py         # AGE Cypher graph operations
 │   │   │   └── age.py           # (legacy/alias)
 │   │   ├── schemas/
 │   │   │   ├── common.py        # Mixin base classes (KnowledgeNodeCreate, TimestampedRead)
+│   │   │   ├── ai_config.py     # AI config schemas (provider field added)
+│   │   │   ├── extraction.py    # Extraction result schemas
+│   │   │   ├── export.py        # Export request schema (11 format options)
 │   │   │   ├── document.py
 │   │   │   ├── span.py
 │   │   │   ├── entity.py
@@ -176,6 +219,10 @@ eliceus/
 - Repositories use Apache AGE Cypher for graph operations (`repositories/age.py`)
 - SQLModel for relational data, Cypher for graph data
 - Async throughout — use `async def` for all route handlers
+- **Alembic**: Auto-generate migrations only (never manual). Configured with `file_template = %(year)d%(month).2d%(day).2d_%(rev)s_%(slug)s`, naming conventions, `include_object` filter for indexes, and `process_revision_directives` filter for FK rename noise
+- **ML providers**: New code goes in `app/ml/`. The `MLModelProvider` interface (`base.py`) is the abstraction for all model backends. Use `build_provider_from_config()` in `registry.py` to resolve a provider from an `AIConfig`
+- **No `__all__`**: Never use `__all__` in `__init__.py` files — use explicit imports only
+- **Dependencies**: `llama-cpp-python` is optional (`poetry install --extras local`). Requires CMake; for GPU: `CMAKE_ARGS="-DGGML_CUDA=on"`
 
 ## Commands
 
