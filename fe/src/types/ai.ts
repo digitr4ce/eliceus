@@ -1,9 +1,3 @@
-export type AIConfig = {
-  endpoint: string
-  apiKey: string
-  model: string
-}
-
 export type ExtractionResult = {
   entities: Array<{
     label: string
@@ -22,10 +16,4 @@ export type ExtractionResult = {
     target: string
     relation: string
   }>
-}
-
-export type PromptConfig = {
-  entityTypes: string[]
-  eventTypes: string[]
-  instructions: string
 }

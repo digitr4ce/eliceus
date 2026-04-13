@@ -1,1 +1,5 @@
-export const SIDEBAR_TAB_TRIGGER_CLASS = "text-[10px] px-1.5 py-1 data-[state=active]:bg-muted rounded-md"
+export const SIDEBAR_VIEWS = {
+  nodes: "nodes",
+  aiConfig: "ai-config",
+  promptConfig: "prompt-config",
+} as const

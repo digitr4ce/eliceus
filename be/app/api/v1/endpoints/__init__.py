@@ -1,2 +1,2 @@
-from . import documents, entities, events, links, spans
+from . import collections, document_parts, documents, entities, events, graph, links, spans
 

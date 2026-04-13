@@ -22,6 +22,7 @@ type DocumentUploadDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onDocumentCreated: () => void
+  collectionId: number | null
 }
 
 type TabMode = "write" | "upload"
@@ -30,6 +31,7 @@ export function DocumentUploadDialog({
   open,
   onOpenChange,
   onDocumentCreated,
+  collectionId,
 }: DocumentUploadDialogProps) {
   const [mode, setMode] = useState<TabMode>("write")
   const [title, setTitle] = useState("")
@@ -46,11 +48,12 @@ export function DocumentUploadDialog({
   }
 
   const handleWriteSubmit = async () => {
-    if (!body) return
+    if (!body || !collectionId) return
     try {
       await createMutation.mutateAsync({
         title: title || null,
         body,
+        collection_id: collectionId,
       })
       resetForm()
       onDocumentCreated()
@@ -64,9 +67,9 @@ export function DocumentUploadDialog({
   }
 
   const handleUploadSubmit = async () => {
-    if (!file) return
+    if (!file || !collectionId) return
     try {
-      await uploadMutation.mutateAsync(file)
+      await uploadMutation.mutateAsync({ file, collectionId })
       resetForm()
       onDocumentCreated()
       onOpenChange(false)
@@ -92,8 +95,8 @@ export function DocumentUploadDialog({
   }
 
   const isPending = createMutation.isPending || uploadMutation.isPending
-  const canWriteSubmit = !!body && !isPending
-  const canUploadSubmit = !!file && !isPending
+  const canWriteSubmit = !!body && !!collectionId && !isPending
+  const canUploadSubmit = !!file && !!collectionId && !isPending
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

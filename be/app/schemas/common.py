@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class FromSpanCreate(BaseModel):
-    document_id: int
+    document_part_id: int
     start_offset: int = Field(ge=0)
     end_offset: int = Field(gt=0)
     text: str

@@ -1,3 +1,4 @@
+import json
 import re
 import tempfile
 from pathlib import Path
@@ -7,13 +8,50 @@ from langchain_community.document_loaders import (
     UnstructuredHTMLLoader,
     UnstructuredMarkdownLoader,
 )
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Document, Entity, Event, Span
-from app.repositories import graph, spans
+from app.core.crypto import decrypt_value, encrypt_value, mask_key
+from app.models import Collection, Document, DocumentPart, Entity, Event, Span
+from app.repositories import document_parts, documents, graph, spans
 
+# TODO: This is getting big. Extract prompt template to its own area near langchain code. Separate the rest into logical parts.
 
 _RELATION_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+DEFAULT_PROMPT_TEMPLATE = """You are a knowledge graph extraction assistant. Analyze the document below and extract entities, events, and their relationships.
+
+## Entity Types to Extract
+{{entity_types}}
+
+## Event Types to Extract
+{{event_types}}
+
+## Instructions
+{{instructions}}
+
+## Document
+{{document}}
+
+## Output Format
+Return a JSON object with this exact structure:
+{
+  "entities": [
+    {"label": "extracted text", "type": "entity type", "start_offset": 0, "end_offset": 0}
+  ],
+  "events": [
+    {"label": "extracted text", "type": "event type", "start_offset": 0, "end_offset": 0}
+  ],
+  "relations": [
+    {"source": "entity or event label", "target": "entity or event label", "relation": "relation type"}
+  ]
+}
+
+Rules:
+- start_offset and end_offset are character positions in the document text (0-indexed)
+- Only extract types listed above
+- Be precise with text boundaries
+- If no items found for a category, return an empty array"""
 
 
 def _validate_offsets(start_offset: int, end_offset: int) -> None:
@@ -23,14 +61,14 @@ def _validate_offsets(start_offset: int, end_offset: int) -> None:
 
 async def _create_span_record(
     session: AsyncSession,
-    document_id: int,
+    document_part_id: int,
     start_offset: int,
     end_offset: int,
     text: str,
 ) -> Span:
     _validate_offsets(start_offset, end_offset)
     span = Span(
-        document_id=document_id,
+        document_part_id=document_part_id,
         start_offset=start_offset,
         end_offset=end_offset,
         text=text,
@@ -40,12 +78,91 @@ async def _create_span_record(
     return span
 
 
+async def create_collection(
+    session: AsyncSession,
+    title: str,
+    description: str | None = None,
+    metadata: dict | None = None,
+    provider: str = "openai_compatible",
+    api_key: str = "",
+    endpoint: str = "",
+    model: str = "gpt-4o",
+    entity_types: list[str] | None = None,
+    event_types: list[str] | None = None,
+    instructions: str = "Extract all relevant entities and events from the document. Be precise with offsets.",
+    prompt_template: str = "",
+) -> Collection:
+    # TODO: We should create protected routes and guards.
+    encrypted_key = encrypt_value(api_key) if api_key else ""
+    collection = Collection(
+        title=title,
+        description=description,
+        metadata_=metadata,
+        provider=provider,
+        encrypted_api_key=encrypted_key,
+        endpoint=endpoint,
+        model=model,
+        entity_types=entity_types or ["Person", "Organization", "Location", "Date", "Concept"],
+        event_types=event_types or ["Action", "Interaction", "Change"],
+        instructions=instructions,
+        prompt_template=prompt_template or DEFAULT_PROMPT_TEMPLATE,
+    )
+    session.add(collection)
+    await session.flush()
+    await graph.ensure_collection_node(session, collection.id)
+    await session.commit()
+    await session.refresh(collection)
+    return collection
+
+
+async def update_collection(
+    session: AsyncSession,
+    collection: Collection,
+    **updates,
+) -> Collection:
+    if "api_key" in updates and updates["api_key"] is not None:
+        updates["encrypted_api_key"] = encrypt_value(updates.pop("api_key"))
+    if "metadata" in updates:
+        updates["metadata_"] = updates.pop("metadata")
+    for key, value in updates.items():
+        if value is not None and hasattr(collection, key):
+            setattr(collection, key, value)
+    session.add(collection)
+    await session.commit()
+    await session.refresh(collection)
+    return collection
+
+
+def get_collection_api_key(collection: Collection) -> str:
+    if not collection.encrypted_api_key:
+        return ""
+    return decrypt_value(collection.encrypted_api_key)
+
+
+def get_collection_masked_key(collection: Collection) -> str:
+    if not collection.encrypted_api_key:
+        return ""
+    return mask_key(decrypt_value(collection.encrypted_api_key))
+
+
 async def create_document(
-    session: AsyncSession, title: str | None, body: str
+    session: AsyncSession, title: str | None, body: str, collection_id: int
 ) -> Document:
-    document = Document(title=title, body=body)
+    result = await session.execute(
+        select(Document)
+        .where(Document.collection_id == collection_id)
+    )
+    existing = list(result.scalars().all())
+    position = len(existing)
+
+    document = Document(title=title, collection_id=collection_id, position=position)
     session.add(document)
     await session.flush()
+
+    part = DocumentPart(document_id=document.id, position=0, body=body)
+    session.add(part)
+    await session.flush()
+
     await graph.ensure_document_node(session, document.id)
     await session.commit()
     await session.refresh(document)
@@ -53,10 +170,9 @@ async def create_document(
 
 
 async def update_document(
-    session: AsyncSession, document: Document, title: str | None, body: str
+    session: AsyncSession, document: Document, title: str | None
 ) -> Document:
     document.title = title
-    document.body = body
     session.add(document)
     await session.commit()
     await session.refresh(document)
@@ -76,12 +192,12 @@ def load_file_content(file_path: Path, filename: str) -> str:
     if not loader_cls:
         raise ValueError(f"Unsupported file type: .{suffix}")
     loader = loader_cls(str(file_path))
-    documents = loader.load()
-    return "\n".join(doc.page_content for doc in documents)
+    loaded = loader.load()
+    return "\n".join(doc.page_content for doc in loaded)
 
 
 async def upload_document(
-    session: AsyncSession, file_content: bytes, filename: str
+    session: AsyncSession, file_content: bytes, filename: str, collection_id: int
 ) -> Document:
     suffix = Path(filename).suffix.lower()
     if suffix not in (".txt", ".md", ".markdown", ".html", ".htm"):
@@ -96,19 +212,45 @@ async def upload_document(
         body = load_file_content(tmp_path, filename)
     finally:
         tmp_path.unlink(missing_ok=True)
-    return await create_document(session, title=title, body=body)
+    return await create_document(session, title=title, body=body, collection_id=collection_id)
+
+
+async def create_document_part(
+    session: AsyncSession, document_id: int, body: str, position: int | None = None
+) -> DocumentPart:
+    if position is None:
+        position = await document_parts.get_next_position(session, document_id)
+    part = DocumentPart(document_id=document_id, position=position, body=body)
+    session.add(part)
+    await session.flush()
+    await session.commit()
+    await session.refresh(part)
+    return part
+
+
+async def update_document_part(
+    session: AsyncSession, part: DocumentPart, body: str | None = None, position: int | None = None
+) -> DocumentPart:
+    if body is not None:
+        part.body = body
+    if position is not None:
+        part.position = position
+    session.add(part)
+    await session.commit()
+    await session.refresh(part)
+    return part
 
 
 async def create_span(
     session: AsyncSession,
-    document_id: int,
+    document_part_id: int,
     start_offset: int,
     end_offset: int,
     text: str,
 ) -> Span:
     span = await _create_span_record(
         session,
-        document_id=document_id,
+        document_part_id=document_part_id,
         start_offset=start_offset,
         end_offset=end_offset,
         text=text,
@@ -120,7 +262,7 @@ async def create_span(
 
 async def create_entity_from_span(
     session: AsyncSession,
-    document_id: int,
+    document_part_id: int,
     start_offset: int,
     end_offset: int,
     text: str,
@@ -131,7 +273,7 @@ async def create_entity_from_span(
 ) -> Entity:
     span = await _create_span_record(
         session,
-        document_id=document_id,
+        document_part_id=document_part_id,
         start_offset=start_offset,
         end_offset=end_offset,
         text=text,
@@ -146,13 +288,18 @@ async def create_entity_from_span(
     session.add(entity)
     await session.flush()
 
-    await graph.ensure_document_node(session, document_id)
+    part = await document_parts.get_document_part(session, document_part_id)
+    document_id = part.document_id if part else None
+
+    if document_id:
+        await graph.ensure_document_node(session, document_id)
     await graph.ensure_entity_node(session, entity.id)
     await graph.create_mentions_edge(
         session,
-        document_id=document_id,
+        document_id=document_id or 0,
         entity_id=entity.id,
         span_id=span.id,
+        document_part_id=document_part_id,
         start_offset=start_offset,
         end_offset=end_offset,
     )
@@ -163,7 +310,7 @@ async def create_entity_from_span(
 
 async def create_event_from_span(
     session: AsyncSession,
-    document_id: int,
+    document_part_id: int,
     start_offset: int,
     end_offset: int,
     text: str,
@@ -174,18 +321,24 @@ async def create_event_from_span(
 ) -> Event:
     await _create_span_record(
         session,
-        document_id=document_id,
+        document_part_id=document_part_id,
         start_offset=start_offset,
         end_offset=end_offset,
         text=text,
     )
 
     span_matches = await spans.list_spans_in_range(
-        session, document_id, start_offset, end_offset
+        session, document_part_id, start_offset, end_offset
     )
-    entity_ids = await graph.get_entity_ids_for_spans(
-        session, document_id, [match.id for match in span_matches]
-    )
+
+    part = await document_parts.get_document_part(session, document_part_id)
+    document_id = part.document_id if part else None
+
+    entity_ids = []
+    if document_id:
+        entity_ids = await graph.get_entity_ids_for_spans(
+            session, document_id, [match.id for match in span_matches]
+        )
     if not entity_ids:
         raise ValueError("Event requires at least one entity within the selection.")
 
@@ -198,9 +351,10 @@ async def create_event_from_span(
     session.add(event)
     await session.flush()
 
-    await graph.ensure_document_node(session, document_id)
+    if document_id:
+        await graph.ensure_document_node(session, document_id)
     await graph.ensure_event_node(session, event.id)
-    await graph.create_event_occurs_in(session, event.id, document_id)
+    await graph.create_event_occurs_in(session, event.id, document_id or 0)
     for entity_id in entity_ids:
         await graph.ensure_entity_node(session, entity_id)
         await graph.create_event_involves(session, event.id, entity_id)
@@ -233,3 +387,53 @@ async def create_link(
 
     await graph.create_relation(session, from_label, from_id, to_label, to_id, relation)
     await session.commit()
+
+
+async def run_extraction(
+    session: AsyncSession,
+    collection: Collection,
+    document_part_id: int,
+) -> dict:
+    from app.services.ai import get_provider
+
+    part = await document_parts.get_document_part(session, document_part_id)
+    if not part:
+        raise ValueError("Document part not found")
+
+    api_key = get_collection_api_key(collection)
+    if not api_key and collection.provider not in ("local_llama",):
+        raise ValueError("API key not configured for this collection")
+
+    prompt_template = collection.prompt_template or DEFAULT_PROMPT_TEMPLATE
+    entity_types_list = "\n".join(f"- {t}" for t in collection.entity_types) if collection.entity_types else "- None specified"
+    event_types_list = "\n".join(f"- {t}" for t in collection.event_types) if collection.event_types else "- None specified"
+    instructions = collection.instructions or "Extract all relevant entities and events."
+    document_text = part.body or "No document provided."
+
+    user_prompt = prompt_template.replace("{{entity_types}}", entity_types_list).replace("{{event_types}}", event_types_list).replace("{{instructions}}", instructions).replace("{{document}}", document_text)
+
+    system_prompt = "You are a knowledge graph extraction assistant. Always respond with valid JSON only, no markdown formatting or explanation."
+
+    provider = get_provider(collection.provider)
+    content = await provider.extract(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        model=collection.model,
+        api_key=api_key,
+        endpoint=collection.endpoint or None,
+    )
+
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError:
+        json_match = re.search(r"\{[\s\S]*\}", content)
+        if json_match:
+            parsed = json.loads(json_match.group(0))
+        else:
+            raise ValueError("LLM response is not valid JSON")
+
+    return {
+        "entities": parsed.get("entities", []),
+        "events": parsed.get("events", []),
+        "relations": parsed.get("relations", []),
+    }

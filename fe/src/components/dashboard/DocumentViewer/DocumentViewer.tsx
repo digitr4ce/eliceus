@@ -1,65 +1,83 @@
 import { useState, type RefObject } from "react"
 
-import { Pencil, Save, X } from "lucide-react"
+import { Pencil, Save, X, Plus } from "lucide-react"
 import { toast } from "sonner"
 
-import { useUpdateDocumentMutation } from "@/api/knowledge"
+import { useUpdateDocumentMutation, useCreateDocumentPartMutation } from "@/api/knowledge"
 import { AppError } from "@/api/errors"
 import { Button } from "@/components/ui/button"
 import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import type { Document } from "@/types"
+import type { DocumentWithParts } from "@/types"
+import { DOCUMENT_VIEWER_TEXT } from "./constants"
 
 type DocumentViewerProps = {
-  document: Document | null
+  document: DocumentWithParts | null
+  selectedPartId: number | null
+  onSelectPart: (partId: number) => void
   selectionRef: RefObject<HTMLDivElement | null>
   onSelectionChange: () => void
-  onDocumentUpdated: (updatedDoc: Document) => void
+  onDocumentUpdated: (updatedDoc: DocumentWithParts) => void
 }
 
 export function DocumentViewer({
   document,
+  selectedPartId,
+  onSelectPart,
   selectionRef,
   onSelectionChange,
   onDocumentUpdated,
 }: DocumentViewerProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState("")
-  const [editBody, setEditBody] = useState("")
   const updateMutation = useUpdateDocumentMutation()
+  const createPartMutation = useCreateDocumentPartMutation()
+
+  const parts = document?.parts ?? []
+  const selectedPart = parts.find((p) => p.id === selectedPartId) ?? parts[0] ?? null
 
   const handleStartEdit = () => {
     if (!document) return
     setEditTitle(document.title ?? "")
-    setEditBody(document.body)
     setIsEditing(true)
   }
 
   const handleCancelEdit = () => {
     setIsEditing(false)
     setEditTitle("")
-    setEditBody("")
   }
 
   const handleSaveEdit = async () => {
-    if (!document || !editBody) return
+    if (!document) return
     try {
       const updatedDoc = await updateMutation.mutateAsync({
         id: document.id,
         payload: {
           title: editTitle || null,
-          body: editBody,
         },
       })
       setIsEditing(false)
       setEditTitle("")
-      setEditBody("")
-      onDocumentUpdated(updatedDoc)
+      onDocumentUpdated({ ...updatedDoc, parts: document.parts })
     } catch (error: unknown) {
       console.error(error)
       toast.error("Failed to save document", {
+        description: AppError.fromUnknown(error).message,
+      })
+    }
+  }
+
+  const handleAddPart = async () => {
+    if (!document) return
+    try {
+      await createPartMutation.mutateAsync({
+        documentId: document.id,
+        payload: { body: "" },
+      })
+    } catch (error: unknown) {
+      console.error(error)
+      toast.error("Failed to add part", {
         description: AppError.fromUnknown(error).message,
       })
     }
@@ -69,12 +87,12 @@ export function DocumentViewer({
     return (
       <div className="flex h-full w-full flex-col">
         <div className="mb-3 flex shrink-0 items-center justify-between">
-          <h2 className="text-sm font-semibold">Edit Document</h2>
+          <h2 className="text-sm font-semibold">{DOCUMENT_VIEWER_TEXT.editDocument}</h2>
           <DocumentIdDisplay documentId={document.id} />
         </div>
         <FormGrid className="flex-1 min-h-0 overflow-y-auto">
           <FormField>
-            <Label htmlFor="edit-title">Title (optional)</Label>
+            <Label htmlFor="edit-title">{DOCUMENT_VIEWER_TEXT.editTitle}</Label>
             <Input
               id="edit-title"
               value={editTitle}
@@ -82,29 +100,19 @@ export function DocumentViewer({
               placeholder="My document"
             />
           </FormField>
-          <FormField className="flex-1">
-            <Label htmlFor="edit-body">Body</Label>
-            <Textarea
-              id="edit-body"
-              value={editBody}
-              onChange={(e) => setEditBody(e.target.value)}
-              placeholder="Edit the document text..."
-              className="min-h-[200px] flex-1"
-            />
-          </FormField>
         </FormGrid>
         <div className="mt-3 flex shrink-0 justify-end gap-2">
           <Button variant="outline" size="sm" onClick={handleCancelEdit}>
             <X className="w-4 h-4 mr-1" />
-            Cancel
+            {DOCUMENT_VIEWER_TEXT.cancel}
           </Button>
           <Button
             size="sm"
             onClick={handleSaveEdit}
-            disabled={!editBody || updateMutation.isPending}
+            disabled={updateMutation.isPending}
           >
             <Save className="w-4 h-4 mr-1" />
-            {updateMutation.isPending ? "Saving..." : "Save"}
+            {updateMutation.isPending ? DOCUMENT_VIEWER_TEXT.saving : DOCUMENT_VIEWER_TEXT.save}
           </Button>
         </div>
       </div>
@@ -114,9 +122,9 @@ export function DocumentViewer({
   return (
     <div className="flex h-full w-full flex-col">
       {document && (
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-semibold">
-            {document.title || `Document #${document.id}`}
+            {document.title || DOCUMENT_VIEWER_TEXT.document(document.id)}
           </h2>
           <div className="flex items-center gap-2">
             <DocumentIdDisplay documentId={document.id} />
@@ -126,6 +134,28 @@ export function DocumentViewer({
           </div>
         </div>
       )}
+
+      {parts.length > 1 && (
+        <div className="mb-2 flex items-center gap-1 border-b pb-2">
+          {parts.map((part) => (
+            <button
+              key={part.id}
+              onClick={() => onSelectPart(part.id)}
+              className={`rounded-md px-2 py-1 text-xs transition-colors ${
+                part.id === (selectedPart?.id ?? null)
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:bg-accent text-muted-foreground"
+              }`}
+            >
+              {DOCUMENT_VIEWER_TEXT.partLabel(part.position)}
+            </button>
+          ))}
+          <Button variant="ghost" size="icon-xs" onClick={handleAddPart}>
+            <Plus className="h-3 w-3" />
+          </Button>
+        </div>
+      )}
+
       <div
         ref={selectionRef}
         onMouseUp={onSelectionChange}
@@ -133,13 +163,12 @@ export function DocumentViewer({
         onTouchEnd={onSelectionChange}
         className="flex-1 min-h-0 w-full select-text overflow-auto whitespace-pre-wrap rounded-lg border bg-white p-4 text-sm leading-relaxed shadow-sm"
       >
-        {document?.body || "Select or create a document to begin annotating."}
+        {selectedPart?.body || document?.parts?.[0]?.body || DOCUMENT_VIEWER_TEXT.noDocument}
       </div>
     </div>
   )
 }
 
-// Extracted component for document ID display
 function DocumentIdDisplay({ documentId }: { documentId: number }) {
   return (
     <span className="text-sm text-muted-foreground">

@@ -1,8 +1,21 @@
+from app.schemas.ai import (
+    ExtractionRequest,
+    ExtractionResponse,
+    ExtractedEntity,
+    ExtractedEvent,
+    ExtractedRelation,
+)
+from app.schemas.collection import CollectionCreate, CollectionRead, CollectionUpdate
 from app.schemas.document import (
     DocumentCreate,
     DocumentRead,
+    DocumentReadWithParts,
     DocumentUpdate,
-    DocumentUpdate,
+)
+from app.schemas.document_part import (
+    DocumentPartCreate,
+    DocumentPartRead,
+    DocumentPartUpdate,
 )
 from app.schemas.entity import EntityFromSpanCreate, EntityRead
 from app.schemas.event import EventFromSpanCreate, EventRead

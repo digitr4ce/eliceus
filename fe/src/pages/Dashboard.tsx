@@ -1,25 +1,35 @@
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { Columns2, Rows2 } from "lucide-react"
+import { toast } from "sonner"
 
 import { API_URL } from "@/api/config"
+import { AppError } from "@/api/errors"
 import {
-  useDocumentEntitiesQuery,
-  useDocumentEventsQuery,
+  useCollectionDocumentsQuery,
+  useCollectionEntitiesQuery,
+  useCollectionEventsQuery,
+  useCollectionsQuery,
+  useCreateCollectionMutation,
+  useUpdateCollectionMutation,
+  useDocumentPartsQuery,
   useDocumentSpansQuery,
-  useDocumentsQuery,
+  useRunExtractionMutation,
 } from "@/api/knowledge"
 import { GraphView } from "@/components/GraphView"
 import { AnnotateView } from "@/components/dashboard/AnnotateView/AnnotateView"
+import { CollectionPanel } from "@/components/dashboard/CollectionPanel/CollectionPanel"
 import { EntityDialog } from "@/components/dashboard/EntityDialog"
 import { EventDialog } from "@/components/dashboard/EventDialog/EventDialog"
 import { LinkDialog } from "@/components/dashboard/LinkDialog/LinkDialog"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { useAIAnnotation } from "@/hooks/useAIAnnotation"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { useAIExtraction } from "@/hooks/useAIExtraction"
 import { useSelection } from "@/hooks/useSelection"
-import type { Document } from "@/types"
-import { DocumentPanel } from "@/components/dashboard/DocumentPanel/DocumentPanel"
+import type { Collection, Document, DocumentWithParts, UpdateCollectionPayload } from "@/types"
 import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog/DocumentUploadDialog"
 import { SelectionMenu } from "@/components/dashboard/SelectionMenu/SelectionMenu"
 import { SidebarPanel } from "@/components/dashboard/SidebarPanel/SidebarPanel"
@@ -28,10 +38,15 @@ type DialogType = "entity" | "event" | "link" | null
 
 export function Dashboard() {
   const [activeTab, setActiveTab] = useState<"annotate" | "graph">("annotate")
-  const [document, setDocument] = useState<Document | null>(null)
+  const [selectedCollection, setSelectedCollection] = useState<Collection | null>(null)
+  const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
+  const [selectedPartId, setSelectedPartId] = useState<number | null>(null)
   const [openDialog, setOpenDialog] = useState<DialogType>(null)
   const [showUploadDialog, setShowUploadDialog] = useState(false)
+  const [showCreateCollectionDialog, setShowCreateCollectionDialog] = useState(false)
+  const [newCollectionTitle, setNewCollectionTitle] = useState("")
   const [layoutMode, setLayoutMode] = useState<"stacked" | "sidebyside">("stacked")
+  const [prompt, setPrompt] = useState("")
 
   const {
     selectionRef,
@@ -41,32 +56,41 @@ export function Dashboard() {
   } = useSelection()
 
   const {
-    config,
-    promptConfig,
-    prompt,
-    setPrompt,
-    isLoading,
-    error,
-    results,
+    isLoading: isExtracting,
+    error: extractionError,
+    results: extractionResults,
     textareaRef,
-    updateConfig,
-    updatePromptConfig,
-    addEntityType,
-    removeEntityType,
-    addEventType,
-    removeEventType,
-    insertAtCursor,
     runExtraction,
-  } = useAIAnnotation(document?.body)
+  } = useAIExtraction()
 
-  const documentsQuery = useDocumentsQuery()
+  const collectionsQuery = useCollectionsQuery()
+  const collections = collectionsQuery.data ?? []
+  const documentsQuery = useCollectionDocumentsQuery(selectedCollection?.id ?? null)
   const documents = documentsQuery.data ?? []
-  const spansQuery = useDocumentSpansQuery(document?.id ?? null, 200, 0)
+  const documentPartsQuery = useDocumentPartsQuery(selectedDocument?.id ?? null)
+  const documentPartsMemo = useMemo(() => documentPartsQuery.data ?? [], [documentPartsQuery.data])
+  const spansQuery = useDocumentSpansQuery(selectedDocument?.id ?? null, 200, 0)
   const spans = spansQuery.data ?? []
-  const entitiesQuery = useDocumentEntitiesQuery(document?.id ?? null)
+  const entitiesQuery = useCollectionEntitiesQuery(selectedCollection?.id ?? null)
   const entities = entitiesQuery.data ?? []
-  const eventsQuery = useDocumentEventsQuery(document?.id ?? null)
+  const eventsQuery = useCollectionEventsQuery(selectedCollection?.id ?? null)
   const events = eventsQuery.data ?? []
+
+  const selectedDocumentWithParts: DocumentWithParts | null = selectedDocument
+    ? { ...selectedDocument, parts: documentPartsMemo }
+    : null
+
+  useEffect(() => {
+    if (selectedDocument && documentPartsMemo.length > 0 && selectedPartId === null) {
+      requestAnimationFrame(() => {
+        setSelectedPartId(documentPartsMemo[0].id)
+      })
+    }
+  }, [selectedDocument, documentPartsMemo, selectedPartId])
+
+  const createCollectionMutation = useCreateCollectionMutation()
+  const updateCollectionMutation = useUpdateCollectionMutation()
+  const extractionMutation = useRunExtractionMutation()
 
   const handleDialogOpen = (type: DialogType) => {
     setOpenDialog(type)
@@ -77,19 +101,53 @@ export function Dashboard() {
     clearSelection()
   }
 
-  const handleSelectDocument = (doc: Document) => {
-    setDocument(doc)
+  const handleSelectCollection = (collection: Collection) => {
+    setSelectedCollection(collection)
+    setSelectedDocument(null)
+    setSelectedPartId(null)
     clearSelection()
   }
 
-  const handleDocumentCreated = async () => {
-    await documentsQuery.refetch()
+  const handleSelectDocument = async (doc: Document) => {
+    setSelectedDocument(doc)
+    setSelectedPartId(null)
     clearSelection()
   }
 
-  const handleDocumentUpdated = async (updatedDoc: Document) => {
-    setDocument(updatedDoc)
+  const handleDocumentUpdated = (updatedDoc: DocumentWithParts) => {
+    setSelectedDocument(updatedDoc)
     clearSelection()
+  }
+
+  const handleCreateCollection = async () => {
+    if (!newCollectionTitle.trim()) return
+    try {
+      await createCollectionMutation.mutateAsync({ title: newCollectionTitle.trim() })
+      setNewCollectionTitle("")
+      setShowCreateCollectionDialog(false)
+      toast.success("Collection created")
+    } catch (error: unknown) {
+      toast.error("Failed to create collection", {
+        description: AppError.fromUnknown(error).message,
+      })
+    }
+  }
+
+  const handleUpdateCollection = (id: number, payload: UpdateCollectionPayload) => {
+    updateCollectionMutation.mutate({ id, payload })
+  }
+
+  const handleRunExtraction = () => {
+    if (!selectedCollection || !selectedPartId) return
+    runExtraction(
+      (collId, partId) => extractionMutation.mutateAsync({ collectionId: collId, documentPartId: partId }),
+      selectedCollection.id,
+      selectedPartId,
+    )
+  }
+
+  const handleInsertToken = (token: string) => {
+    setPrompt((prev) => prev + token)
   }
 
   return (
@@ -144,27 +202,33 @@ export function Dashboard() {
       {activeTab === "annotate" && (
         <div className="flex min-h-0 flex-1 gap-4 p-4">
           <Card className="flex shrink-0 w-60 flex-col">
-            <DocumentPanel
+            <CollectionPanel
+              collections={collections}
+              selectedCollectionId={selectedCollection?.id ?? null}
+              selectedDocumentId={selectedDocument?.id ?? null}
               documents={documents}
-              selectedId={document?.id ?? null}
-              onSelect={handleSelectDocument}
-              onUpload={() => setShowUploadDialog(true)}
+              onSelectCollection={handleSelectCollection}
+              onSelectDocument={handleSelectDocument}
+              onCreateCollection={() => setShowCreateCollectionDialog(true)}
+              onUploadDocument={() => setShowUploadDialog(true)}
             />
           </Card>
 
           <Card className="flex min-w-0 flex-1 overflow-hidden">
             <AnnotateView
-              document={document}
+              document={selectedDocumentWithParts}
+              selectedPartId={selectedPartId}
+              onSelectPart={setSelectedPartId}
               selectionRef={selectionRef}
               onSelectionChange={handleSelection}
               onDocumentUpdated={handleDocumentUpdated}
               prompt={prompt}
               onPromptChange={setPrompt}
-              isLoading={isLoading}
-              error={error}
-              results={results}
+              isLoading={isExtracting}
+              error={extractionError}
+              results={extractionResults}
               textareaRef={textareaRef}
-              onRunExtraction={runExtraction}
+              onRunExtraction={handleRunExtraction}
               layoutMode={layoutMode}
             />
           </Card>
@@ -174,15 +238,10 @@ export function Dashboard() {
               spans={spans}
               entities={entities}
               events={events}
-              config={config}
-              onUpdateConfig={updateConfig}
-              promptConfig={promptConfig}
-              onUpdatePromptConfig={updatePromptConfig}
-              onAddEntityType={addEntityType}
-              onRemoveEntityType={removeEntityType}
-              onAddEventType={addEventType}
-              onRemoveEventType={removeEventType}
-              onInsertToken={insertAtCursor}
+              collection={selectedCollection}
+              onUpdateCollection={handleUpdateCollection}
+              onInsertToken={handleInsertToken}
+              isSaving={updateCollectionMutation.isPending}
             />
           </Card>
         </div>
@@ -204,11 +263,14 @@ export function Dashboard() {
       <DocumentUploadDialog
         open={showUploadDialog}
         onOpenChange={setShowUploadDialog}
-        onDocumentCreated={handleDocumentCreated}
+        onDocumentCreated={async () => {
+          await documentsQuery.refetch()
+        }}
+        collectionId={selectedCollection?.id ?? null}
       />
 
       <EntityDialog
-        documentId={document?.id ?? null}
+        documentPartId={selectedPartId}
         selection={selection}
         open={openDialog === "entity"}
         onOpenChange={(open) => {
@@ -217,7 +279,7 @@ export function Dashboard() {
       />
 
       <EventDialog
-        documentId={document?.id ?? null}
+        documentPartId={selectedPartId}
         selection={selection}
         open={openDialog === "event"}
         onOpenChange={(open) => {
@@ -233,6 +295,39 @@ export function Dashboard() {
           if (!open) handleDialogClose()
         }}
       />
+
+      <Dialog open={showCreateCollectionDialog} onOpenChange={setShowCreateCollectionDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Collection</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="collection-title">Title</Label>
+              <Input
+                id="collection-title"
+                value={newCollectionTitle}
+                onChange={(e) => setNewCollectionTitle(e.target.value)}
+                placeholder="My collection"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleCreateCollection()
+                }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowCreateCollectionDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleCreateCollection}
+              disabled={!newCollectionTitle.trim() || createCollectionMutation.isPending}
+            >
+              {createCollectionMutation.isPending ? "Creating..." : "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

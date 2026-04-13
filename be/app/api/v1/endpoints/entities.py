@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
-from app.api.deps import get_document_or_404
+from app.api.deps import get_document_part_or_404
 from app.db.db import SessionDep
 from app.models import Entity
 from app.schemas import EntityFromSpanCreate, EntityRead
@@ -24,11 +24,11 @@ async def list_entities(
 
 @router.post("", response_model=EntityRead)
 async def create_entity(payload: EntityFromSpanCreate, session: SessionDep) -> Entity:
-    await get_document_or_404(session, payload.document_id)
+    await get_document_part_or_404(session, payload.document_part_id)
     try:
         entity = await knowledge.create_entity_from_span(
             session=session,
-            document_id=payload.document_id,
+            document_part_id=payload.document_part_id,
             start_offset=payload.start_offset,
             end_offset=payload.end_offset,
             text=payload.text,

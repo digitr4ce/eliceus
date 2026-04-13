@@ -12,11 +12,27 @@ export type {
   KnowledgeNode,
   CreateKnowledgeNodeFromSpanPayload,
 } from "./common"
-export type { Document, CreateDocumentPayload, UpdateDocumentPayload } from "./document"
+export type {
+  Collection,
+  AIProvider,
+  CreateCollectionPayload,
+  UpdateCollectionPayload,
+} from "./collection"
+export type {
+  Document,
+  DocumentWithParts,
+  CreateDocumentPayload,
+  UpdateDocumentPayload,
+} from "./document"
+export type {
+  DocumentPart,
+  CreateDocumentPartPayload,
+  UpdateDocumentPartPayload,
+} from "./document_part"
 export type { Span } from "./span"
 export type { LinkCreate } from "./link"
 export type { GraphNode, GraphEdge, GraphExport } from "./graph"
-export type { AIConfig, ExtractionResult, PromptConfig } from "./ai"
+export type { ExtractionResult } from "./ai"
 
 export type Entity = KnowledgeNode
 export type Event = KnowledgeNode

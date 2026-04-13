@@ -3,14 +3,16 @@ import { useState, type RefObject } from "react"
 import { DocumentViewer } from "@/components/dashboard/DocumentViewer/DocumentViewer"
 import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel/AIExtractionsPanel"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
-import type { Document, ExtractionResult } from "@/types"
+import type { DocumentWithParts, ExtractionResult } from "@/types"
 import { PanelHeader } from "./PanelHeader"
 
 type AnnotateViewProps = {
-  document: Document | null
+  document: DocumentWithParts | null
+  selectedPartId: number | null
+  onSelectPart: (partId: number) => void
   selectionRef: RefObject<HTMLDivElement | null>
   onSelectionChange: () => void
-  onDocumentUpdated: (updatedDoc: Document) => void
+  onDocumentUpdated: (updatedDoc: DocumentWithParts) => void
   prompt: string
   onPromptChange: (value: string) => void
   isLoading: boolean
@@ -23,6 +25,8 @@ type AnnotateViewProps = {
 
 export function AnnotateView({
   document,
+  selectedPartId,
+  onSelectPart,
   selectionRef,
   onSelectionChange,
   onDocumentUpdated,
@@ -46,6 +50,8 @@ export function AnnotateView({
       <div className="flex min-h-0 flex-1 flex-col p-3 pt-0">
         <DocumentViewer
           document={document}
+          selectedPartId={selectedPartId}
+          onSelectPart={onSelectPart}
           selectionRef={selectionRef}
           onSelectionChange={onSelectionChange}
           onDocumentUpdated={onDocumentUpdated}

@@ -2,13 +2,14 @@
 
 ## Project Overview
 
-Eliceus is a **knowledge graph annotation tool**. Users upload documents, select text spans, create entities/events from those spans, link them together, and visualize the resulting graph.
+Eliceus is a **knowledge graph annotation tool**. Users organize documents into collections, select text spans, create entities/events from those spans, link them together, and visualize the resulting graph. Collections hold AI provider configuration (multi-provider BYOK with encrypted key storage).
 
 ## Architecture
 
 ### Frontend (`fe/`)
 - **React 19** + TypeScript + Vite 8
 - **UI**: shadcn/ui (Radix UI primitives), Tailwind CSS 3.4, CVA, Lucide React
+- **Forms**: react-hook-form + @hookform/resolvers + zod for validation
 - **Notifications**: Sonner toasts
 - **State**: TanStack React Query 5
 - **Graph**: @xyflow/react (React Flow) + dagre (auto-layout)
@@ -20,6 +21,8 @@ Eliceus is a **knowledge graph annotation tool**. Users upload documents, select
 - **ORM**: SQLModel 0.0.24 / SQLAlchemy 2.0, asyncpg for async PostgreSQL
 - **Migrations**: Alembic
 - **Graph**: Apache AGE (Cypher queries) for graph storage
+- **AI Providers**: Multi-provider LLM support (OpenAI-compatible, OpenRouter, Anthropic, Google Gemini, local llama.cpp)
+- **Encryption**: Fernet (cryptography library) for API key storage
 - **Package manager**: Poetry
 - **Testing**: pytest + pytest-asyncio + httpx
 
@@ -44,7 +47,8 @@ eliceus/
 │   │   │   │   ├── dialog.tsx
 │   │   │   │   ├── empty-state.tsx
 │   │   │   │   ├── error-banner.tsx
-│   │   │   │   ├── form-field.tsx
+│   │   │   │   ├── field.tsx        # shadcn v4 Field components (Field, FieldGroup, FieldLabel, FieldDescription, FieldError)
+│   │   │   │   ├── form-field.tsx  # Layout helpers (FormField, FormGrid)
 │   │   │   │   ├── input.tsx
 │   │   │   │   ├── label.tsx
 │   │   │   │   ├── legend-badge.tsx
@@ -57,27 +61,29 @@ eliceus/
 │   │   │   │   └── tooltip.tsx
 │   │   │   ├── dashboard/       # Domain components (each in its own folder)
 │   │   │   │   ├── AIConfigPanel/
-│   │   │   │   │   └── AIConfigPanel.tsx
+│   │   │   │   │   ├── AIConfigPanel.tsx  # react-hook-form + zod, Save button
+│   │   │   │   │   └── constants.ts      # PROVIDER_PRESETS
 │   │   │   │   ├── AIExtractionsPanel/
 │   │   │   │   │   ├── AIExtractionsPanel.tsx
 │   │   │   │   │   └── ResultsSection.tsx
 │   │   │   │   ├── AnnotateView/
 │   │   │   │   │   ├── AnnotateView.tsx
 │   │   │   │   │   └── PanelHeader.tsx
-│   │   │   │   ├── DocumentPanel/
-│   │   │   │   │   └── DocumentPanel.tsx
+│   │   │   │   ├── CollectionPanel/
+│   │   │   │   │   ├── CollectionPanel.tsx
+│   │   │   │   │   └── constants.ts
 │   │   │   │   ├── DocumentUploadDialog/
 │   │   │   │   │   └── DocumentUploadDialog.tsx
 │   │   │   │   ├── DocumentViewer/
 │   │   │   │   │   ├── constants.ts
-│   │   │   │   │   └── DocumentViewer.tsx
+│   │   │   │   │   └── DocumentViewer.tsx  # Part tabs, add-part button
 │   │   │   │   ├── EntityDialog.tsx          # Single component, no folder needed
 │   │   │   │   ├── EventDialog/
 │   │   │   │   │   └── EventDialog.tsx
 │   │   │   │   ├── LinkDialog/
 │   │   │   │   │   └── LinkDialog.tsx
 │   │   │   │   ├── PromptConfigPanel/
-│   │   │   │   │   ├── PromptConfigPanel.tsx
+│   │   │   │   │   ├── PromptConfigPanel.tsx  # react-hook-form + zod, Save button
 │   │   │   │   │   └── TokenBadge.tsx
 │   │   │   │   ├── SelectionMenu/
 │   │   │   │   │   ├── constants.ts
@@ -86,20 +92,21 @@ eliceus/
 │   │   │   │       ├── constants.ts
 │   │   │   │       ├── ItemCard.tsx
 │   │   │   │       ├── Section.tsx
-│   │   │   │       └── SidebarPanel.tsx
+│   │   │   │       └── SidebarPanel.tsx    # Select dropdown for view switching
 │   │   │   └── GraphView.tsx    # React Flow visualization
 │   │   ├── lib/
 │   │   │   ├── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
 │   │   │   └── utils.ts         # cn() utility
 │   │   ├── hooks/
-│   │   │   ├── useAIAnnotation.ts  # AI annotation state + LLM calls
+│   │   │   ├── useAIExtraction.ts  # AI extraction state + LLM calls
 │   │   │   └── useSelection.ts     # Text selection hook
-│   │   ├── lib/                 # Utilities (see below)
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
 │   │   ├── types/
-│   │   │   ├── ai.ts
-│   │   │   ├── common.ts
-│   │   │   ├── document.ts
+│   │   │   ├── ai.ts            # ExtractionResult
+│   │   │   ├── collection.ts    # Collection, AIProvider, Create/UpdateCollectionPayload
+│   │   │   ├── common.ts        # FromSpanSelection (document_part_id)
+│   │   │   ├── document.ts     # Document, DocumentWithParts
+│   │   │   ├── document_part.ts # DocumentPart, Create/UpdateDocumentPartPayload
 │   │   │   ├── graph.ts
 │   │   │   ├── index.ts         # Barrel export
 │   │   │   ├── link.ts
@@ -110,32 +117,43 @@ eliceus/
 │   ├── app/
 │   │   ├── main.py              # FastAPI app entry + lifespan
 │   │   ├── api/
-│   │   │   ├── deps.py          # Dependency injection (get_document_or_404)
+│   │   │   ├── deps.py          # Dependency injection (get_collection_or_404, get_document_or_404, get_document_part_or_404)
 │   │   │   └── v1/
 │   │   │       ├── api.py       # Router assembly
 │   │   │       └── endpoints/
-│   │   │           ├── documents.py  # CRUD + upload + nested resources
-│   │   │           ├── spans.py      # Span creation
-│   │   │           ├── entities.py   # Entity CRUD from spans
-│   │   │           ├── events.py     # Event CRUD from spans
-│   │   │           ├── links.py      # Link creation (graph edges)
-│   │   │           └── graph.py      # Full graph export
-│   │   ├── core/config.py       # Pydantic settings
+│   │   │           ├── collections.py    # Collection CRUD + extract + nested resources
+│   │   │           ├── document_parts.py # DocumentPart CRUD
+│   │   │           ├── documents.py     # Collection-scoped document CRUD + upload
+│   │   │           ├── spans.py        # Span creation
+│   │   │           ├── entities.py     # Entity CRUD from spans (document_part_id)
+│   │   │           ├── events.py       # Event CRUD from spans (document_part_id)
+│   │   │           ├── links.py        # Link creation (graph edges)
+│   │   │           └── graph.py       # Full graph export
+│   │   ├── core/
+│   │   │   ├── config.py        # Pydantic settings (includes ENCRYPTION_KEY)
+│   │   │   └── crypto.py        # Fernet encrypt/decrypt/mask utilities
 │   │   ├── db/db.py             # Engine, session, connection
 │   │   ├── models/
-│   │   │   ├── document.py
-│   │   │   ├── span.py
+│   │   │   ├── collection.py    # Collection model with AI config fields
+│   │   │   ├── document.py     # Document model (collection_id FK, no body)
+│   │   │   ├── document_part.py # DocumentPart model (position, body)
+│   │   │   ├── span.py         # Span model (document_part_id FK)
 │   │   │   ├── entity.py
 │   │   │   ├── event.py
 │   │   │   └── types.py
 │   │   ├── repositories/
-│   │   │   ├── documents.py     # Relational document queries
-│   │   │   ├── spans.py         # Relational span queries
-│   │   │   ├── graph.py         # AGE Cypher graph operations
-│   │   │   └── age.py           # (legacy/alias)
+│   │   │   ├── collections.py   # Collection queries
+│   │   │   ├── document_parts.py # DocumentPart queries
+│   │   │   ├── documents.py    # Document queries (eager-load parts)
+│   │   │   ├── spans.py        # Span queries (document_part_id)
+│   │   │   ├── graph.py        # AGE Cypher graph operations (collection-scoped)
+│   │   │   └── age.py          # (legacy/alias)
 │   │   ├── schemas/
 │   │   │   ├── common.py        # Mixin base classes (KnowledgeNodeCreate, TimestampedRead)
-│   │   │   ├── document.py
+│   │   │   ├── collection.py   # CollectionCreate/Update/Read
+│   │   │   ├── document_part.py # DocumentPartCreate/Update/Read
+│   │   │   ├── document.py     # DocumentReadWithParts
+│   │   │   ├── ai.py           # ExtractionRequest/Response
 │   │   │   ├── span.py
 │   │   │   ├── entity.py
 │   │   │   ├── event.py
@@ -143,7 +161,15 @@ eliceus/
 │   │   │   ├── graph.py
 │   │   │   └── __init__.py
 │   │   └── services/
-│   │       └── knowledge.py     # Business logic orchestration
+│   │       ├── knowledge.py     # Business logic orchestration
+│   │       └── ai/             # Multi-provider LLM support
+│   │           ├── __init__.py # Provider factory
+│   │           ├── base.py     # Abstract BaseLLMProvider
+│   │           ├── openai_compat.py
+│   │           ├── openrouter.py
+│   │           ├── anthropic.py
+│   │           ├── google.py
+│   │           └── local_llama.py
 │   ├── tests/
 │   │   ├── conftest.py
 │   │   └── test_api_validation.py
@@ -163,12 +189,17 @@ eliceus/
 - UI primitives live in `components/ui/`, domain components in `components/dashboard/`
 - All API hooks are in `api/knowledge.ts`
 - `cn()` from `@/lib/utils` for className merging
+- **Forms**: Use `react-hook-form` + `zod` + `@hookform/resolvers/zod` for all form state and validation. Use `Controller` from react-hook-form for controlled inputs. Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field` for form field layout. Never trigger mutations on blur or change — always use a Save/Submit button.
 - **Constants organization**: Move constants to their own files. Component-specific constants go in a `constants.ts` file in the component's directory. Shared constants used across multiple components go in `src/lib/constants.ts`.
 - **Component organization**: Any file in the dashboard folder that includes multiple components should be split up as follows: create a folder with the name of the main component and inside add a file for each component. For example: `SidebarPanel` would be the folder name, and `ItemCard.tsx` and `Section.tsx` would be files, as well as `SidebarPanel.tsx`.
 - **Reusable container components**: When a pattern of `<div>` with repeated Tailwind classes emerges (e.g., cards, form grids, empty states), extract it into a reusable component in `components/ui/`. Prefer `<Card>`, `<FormField>`, `<FormGrid>`, `<TextPreview>`, `<EmptyState>`, `<ErrorBanner>`, and `<LegendBadge>` over raw divs with Tailwind class strings. Custom React components for layout containers are encouraged over inline "Tailwind vomit".
+<!-- TODO: I do not like this replacement stuff. Why not use only one version?-->
+- **Reusable field components**: Use `<Field>`, `<FieldGroup>`, `<FieldLabel>`, `<FieldDescription>`, `<FieldError>` from `components/ui/field` for form fields. These replace `<FormField>` from `form-field.tsx` in new code. `<FormField>` and `<FormGrid>` (layout helpers) remain in `form-field.tsx` for backward compatibility.
 - **Notifications**: Use `toast` from `sonner` for all user-facing success/error feedback. Keep `console.error` for debugging. Do not use status bar text for errors.
 - **Collapsible flex-grow pattern**: When building collapsible sections where open sections should expand to fill freed space, use `flex min-h-0 flex-col` on the Collapsible wrapper with conditional `flex-1` (open) or `flex-[0_0_auto]` (closed). The parent container must be `flex min-h-0 flex-col overflow-hidden`.
 - **ESLint `react-hooks/set-state-in-effect` rule** (`eslint-plugin-react-hooks` v7+): Catches all `setState` calls directly in effect bodies. Calls inside nested callbacks (event handlers, rAF) pass lint fine. For components that inherently require DOM measurement → state update (e.g. `SelectionMenu`), use a block `/* eslint-disable react-hooks/set-state-in-effect */` around the specific effects with a comment explaining why.
+<!-- TODO: This is weird. Why use incompatible libraries? -->
+- **ESLint `react-hooks/incompatible-library` warning**: React Hook Form's `watch()` and `useForm()` APIs trigger this warning. It is expected and does not indicate a bug — only a React Compiler compatibility note.
 
 ### Backend
 - Layered architecture: endpoints → services → repositories → models
@@ -176,6 +207,9 @@ eliceus/
 - Repositories use Apache AGE Cypher for graph operations (`repositories/age.py`)
 - SQLModel for relational data, Cypher for graph data
 - Async throughout — use `async def` for all route handlers
+- API keys encrypted with Fernet (`core/crypto.py`), stored in Collection model
+- AI providers: factory pattern in `services/ai/__init__.py`, each provider extends `BaseLLMProvider`
+- `metadata` column on `Collection` is stored as `metadata_` in SQLModel (reserved by SQLAlchemy)
 
 ## Commands
 
@@ -201,3 +235,6 @@ poetry run pytest  # Run tests
 - **No unused code**: This project has been cleaned of dead code. Do not re-introduce unused components, hooks, functions, or config fields.
 - **DialogPortal** in `dialog.tsx` is intentionally not exported — it's used internally by `DialogContent`.
 - **KnowledgeNodeCreate** and **TimestampedRead** in `be/app/schemas/common.py` are mixin base classes used by `KnowledgeNodeRead` → `EntityRead`/`EventRead`. Keep them.
+- **No immediate mutations on form changes**: All collection config forms (AIConfigPanel, PromptConfigPanel) use react-hook-form with a Save button. Never trigger API mutations on blur/change — always batch and submit via form submit.
+- **Alembic date-based revision IDs**: Format `YYYYMMDD_NNNN`. Autogenerate can't handle custom types (e.g., pgvector `Vector`) — complex migrations need manual writing. After `bulk_insert` with explicit IDs, always add `SELECT setval(...)` to reset sequences.
+- **Async SQLAlchemy**: Can't lazy-load relationships — use `selectinload()` (e.g., `selectinload(Document.parts)`) when fetching documents with parts.

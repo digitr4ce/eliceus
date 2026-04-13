@@ -1,3 +1,4 @@
+from datetime import datetime
 from logging.config import fileConfig
 
 from alembic import context
@@ -5,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
 from app.core.config import settings
+from app.models.types import Vector
 
 config = context.config
 
@@ -18,6 +20,13 @@ config.set_main_option(
 target_metadata = SQLModel.metadata
 
 
+def _render_item(type_, obj, autogen_context):
+    if type_ == "type" and isinstance(obj, Vector):
+        autogen_context.imports.add("from app.models.types import Vector")
+        return f"Vector({obj.dimensions})", "ADD_IMPORT"
+    return None
+
+
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
@@ -26,6 +35,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        render_item=_render_item,
     )
 
     with context.begin_transaction():
@@ -45,6 +55,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            render_item=_render_item,
         )
 
         with context.begin_transaction():

@@ -20,14 +20,14 @@ import { TextPreview } from "@/components/ui/text-preview"
 import type { TextSelection } from "@/hooks/useSelection"
 
 type EventDialogProps = {
-  documentId: number | null
+  documentPartId: number | null
   selection: TextSelection | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 export function EventDialog({
-  documentId,
+  documentPartId,
   selection,
   open,
   onOpenChange,
@@ -37,10 +37,10 @@ export function EventDialog({
   const createEventMutation = useCreateEventFromSpanMutation()
 
   const handleSubmit = async () => {
-    if (!documentId || !selection) return
+    if (!documentPartId || !selection) return
     try {
       await createEventMutation.mutateAsync({
-        document_id: documentId,
+        document_part_id: documentPartId,
         start_offset: selection.start,
         end_offset: selection.end,
         text: selection.text,
@@ -98,7 +98,7 @@ export function EventDialog({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={!documentId || !selection?.text || createEventMutation.isPending}
+            disabled={!documentPartId || !selection?.text || createEventMutation.isPending}
             variant="outline"
           >
             {createEventMutation.isPending ? "Creating..." : "Create Event"}

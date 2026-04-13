@@ -4,12 +4,13 @@ from typing import Optional
 import sqlalchemy as sa
 from sqlmodel import Field, Relationship, SQLModel
 
+from app.models.document_part import DocumentPart
 
 class Span(SQLModel, table=True):
     __tablename__ = "spans"
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    document_id: int = Field(foreign_key="documents.id", nullable=False)
+    document_part_id: int = Field(foreign_key="document_parts.id", nullable=False)
     start_offset: int
     end_offset: int
     text: str = Field(sa_column=sa.Column(sa.Text, nullable=False))
@@ -21,7 +22,5 @@ class Span(SQLModel, table=True):
         )
     )
 
-    document: Optional["Document"] = Relationship(back_populates="spans")
+    document_part: Optional["DocumentPart"] = Relationship(back_populates="spans")
 
-
-from app.models.document import Document  # noqa: E402

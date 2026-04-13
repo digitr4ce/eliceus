@@ -5,7 +5,7 @@ export type Timestamped = {
 }
 
 export type FromSpanSelection = {
-  document_id: number
+  document_part_id: number
   start_offset: number
   end_offset: number
   text: string

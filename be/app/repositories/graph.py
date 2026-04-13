@@ -6,6 +6,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Entity, Event
 from app.repositories.age import exec_cypher, fetch_cypher
 
+# TODO: We will want to create a folder and break this up into its components soon
+
+
+async def ensure_collection_node(session: AsyncSession, collection_id: int) -> None:
+    await exec_cypher(
+        session,
+        "MERGE (c:Collection {id: $collection_id}) RETURN c",
+        {"collection_id": collection_id},
+    )
+
 
 async def ensure_document_node(session: AsyncSession, document_id: int) -> None:
     await exec_cypher(
@@ -36,6 +46,7 @@ async def create_mentions_edge(
     document_id: int,
     entity_id: int,
     span_id: int,
+    document_part_id: int,
     start_offset: int,
     end_offset: int,
 ) -> None:
@@ -45,13 +56,14 @@ async def create_mentions_edge(
         MATCH (d:Document {id: $doc_id})
         MATCH (e:Entity {id: $entity_id})
         MERGE (d)-[m:MENTIONS {span_id: $span_id}]->(e)
-        SET m.start_offset = $start_offset, m.end_offset = $end_offset
+        SET m.document_part_id = $document_part_id, m.start_offset = $start_offset, m.end_offset = $end_offset
         RETURN m
         """,
         {
             "doc_id": document_id,
             "entity_id": entity_id,
             "span_id": span_id,
+            "document_part_id": document_part_id,
             "start_offset": start_offset,
             "end_offset": end_offset,
         },
@@ -197,6 +209,62 @@ async def list_events_for_document(
         ORDER BY e.id DESC
         """,
         {"doc_id": document_id},
+    )
+    event_ids = [int(value) for value in rows if value is not None]
+    if not event_ids:
+        return []
+    result = await session.execute(
+        select(Event)
+        .where(Event.id.in_(event_ids))
+        .order_by(Event.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def list_entities_for_collection(
+    session: AsyncSession,
+    collection_id: int,
+    limit: int = 500,
+    offset: int = 0,
+) -> list[Entity]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (c:Collection {id: $collection_id})<-[:BELONGS_TO]-(d:Document)-[m:MENTIONS]->(e:Entity)
+        RETURN DISTINCT e.id
+        ORDER BY e.id DESC
+        """,
+        {"collection_id": collection_id},
+    )
+    entity_ids = [int(value) for value in rows if value is not None]
+    if not entity_ids:
+        return []
+    result = await session.execute(
+        select(Entity)
+        .where(Entity.id.in_(entity_ids))
+        .order_by(Entity.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def list_events_for_collection(
+    session: AsyncSession,
+    collection_id: int,
+    limit: int = 500,
+    offset: int = 0,
+) -> list[Event]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (c:Collection {id: $collection_id})<-[:BELONGS_TO]-(d:Document)<-[:OCCURS_IN]-(e:Event)
+        RETURN DISTINCT e.id
+        ORDER BY e.id DESC
+        """,
+        {"collection_id": collection_id},
     )
     event_ids = [int(value) for value in rows if value is not None]
     if not event_ids:
