@@ -1,6 +1,7 @@
 from app.schemas.ai import (
     ExtractionRequest,
     ExtractionResponse,
+    ExtractionStreamEvent,
     ExtractedEntity,
     ExtractedEvent,
     ExtractedRelation,

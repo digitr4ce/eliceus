@@ -21,6 +21,12 @@ type AnnotateViewProps = {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
   onRunExtraction: () => void
   layoutMode: "stacked" | "sidebyside"
+  debugMode: boolean
+  onDebugToggle: (enabled: boolean) => void
+  streamText: string
+  isStreaming: boolean
+  streamError: string | null
+  streamResults: ExtractionResult | null
 }
 
 export function AnnotateView({
@@ -38,6 +44,12 @@ export function AnnotateView({
   textareaRef,
   onRunExtraction,
   layoutMode,
+  debugMode,
+  onDebugToggle,
+  streamText,
+  isStreaming,
+  streamError,
+  streamResults,
 }: AnnotateViewProps) {
   const [manualOpen, setManualOpen] = useState(true)
   const [aiOpen, setAiOpen] = useState(true)
@@ -71,6 +83,12 @@ export function AnnotateView({
           results={results}
           textareaRef={textareaRef}
           onRun={onRunExtraction}
+          debugMode={debugMode}
+          onDebugToggle={onDebugToggle}
+          streamText={streamText}
+          isStreaming={isStreaming}
+          streamError={streamError}
+          streamResults={streamResults}
         />
       </div>
     </CollapsibleContent>

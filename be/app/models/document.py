@@ -1,11 +1,13 @@
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import sqlalchemy as sa
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.models.collection import Collection
-from app.models.document_part import DocumentPart
+
+if TYPE_CHECKING:
+    from app.models.document_part import DocumentPart
 
 
 class Document(SQLModel, table=True):

@@ -1,13 +1,12 @@
-import base64
-import os
-
 from cryptography.fernet import Fernet
+
+from app.core.config import settings
 
 
 def _get_or_create_key() -> bytes:
-    key = os.environ.get("ENCRYPTION_KEY", "")
+    key = settings.ENCRYPTION_KEY
     if key:
-        return base64.urlsafe_b64decode(key.encode())
+        return key.encode()
     generated = Fernet.generate_key()
     import warnings
 

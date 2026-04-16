@@ -2,23 +2,28 @@ import json
 import re
 import tempfile
 from pathlib import Path
+from typing import AsyncGenerator
 
 from langchain_community.document_loaders import (
     TextLoader,
     UnstructuredHTMLLoader,
     UnstructuredMarkdownLoader,
 )
+from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_value, encrypt_value, mask_key
 from app.models import Collection, Document, DocumentPart, Entity, Event, Span
 from app.repositories import document_parts, documents, graph, spans
+from app.schemas.ai import ExtractionSchema, ExtractionStreamEvent
+from app.services.ai.provider_factory import get_chat_model
 
 # TODO: This is getting big. Extract prompt template to its own area near langchain code. Separate the rest into logical parts.
 
 _RELATION_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
+# TODO: Asking an LLM to give the spans is quite humorous. But it works for a POC. Will need changing to a multi-step system.
 DEFAULT_PROMPT_TEMPLATE = """You are a knowledge graph extraction assistant. Analyze the document below and extract entities, events, and their relationships.
 
 ## Entity Types to Extract
@@ -37,10 +42,10 @@ DEFAULT_PROMPT_TEMPLATE = """You are a knowledge graph extraction assistant. Ana
 Return a JSON object with this exact structure:
 {
   "entities": [
-    {"label": "extracted text", "type": "entity type", "start_offset": 0, "end_offset": 0}
+    {"label": "extracted text", "type": "entity type", "start_offset": 0, "end_offset": 5}
   ],
   "events": [
-    {"label": "extracted text", "type": "event type", "start_offset": 0, "end_offset": 0}
+    {"label": "extracted text", "type": "event type", "start_offset": 10, "end_offset": 15}
   ],
   "relations": [
     {"source": "entity or event label", "target": "entity or event label", "relation": "relation type"}
@@ -48,7 +53,11 @@ Return a JSON object with this exact structure:
 }
 
 Rules:
-- start_offset and end_offset are character positions in the document text (0-indexed)
+- start_offset and end_offset are character positions in the document text (0-indexed, meaning the first character is at position 0)
+- To calculate offsets: count characters from the beginning of the document
+- start_offset is the position of the first character of the extracted text
+- end_offset is the position AFTER the last character of the extracted text (so end_offset = start_offset + length of text)
+- Example: In the text "Hello world", the word "Hello" has start_offset=0 and end_offset=5
 - Only extract types listed above
 - Be precise with text boundaries
 - If no items found for a category, return an empty array"""
@@ -102,7 +111,9 @@ async def create_collection(
         encrypted_api_key=encrypted_key,
         endpoint=endpoint,
         model=model,
-        entity_types=entity_types or ["Person", "Organization", "Location", "Date", "Concept"],
+        entity_types=entity_types
+        # TODO: Extract these as constants
+        or ["Person", "Organization", "Location", "Date", "Concept"],
         event_types=event_types or ["Action", "Interaction", "Change"],
         instructions=instructions,
         prompt_template=prompt_template or DEFAULT_PROMPT_TEMPLATE,
@@ -149,8 +160,7 @@ async def create_document(
     session: AsyncSession, title: str | None, body: str, collection_id: int
 ) -> Document:
     result = await session.execute(
-        select(Document)
-        .where(Document.collection_id == collection_id)
+        select(Document).where(Document.collection_id == collection_id)
     )
     existing = list(result.scalars().all())
     position = len(existing)
@@ -212,7 +222,9 @@ async def upload_document(
         body = load_file_content(tmp_path, filename)
     finally:
         tmp_path.unlink(missing_ok=True)
-    return await create_document(session, title=title, body=body, collection_id=collection_id)
+    return await create_document(
+        session, title=title, body=body, collection_id=collection_id
+    )
 
 
 async def create_document_part(
@@ -229,7 +241,10 @@ async def create_document_part(
 
 
 async def update_document_part(
-    session: AsyncSession, part: DocumentPart, body: str | None = None, position: int | None = None
+    session: AsyncSession,
+    part: DocumentPart,
+    body: str | None = None,
+    position: int | None = None,
 ) -> DocumentPart:
     if body is not None:
         part.body = body
@@ -394,8 +409,6 @@ async def run_extraction(
     collection: Collection,
     document_part_id: int,
 ) -> dict:
-    from app.services.ai import get_provider
-
     part = await document_parts.get_document_part(session, document_part_id)
     if not part:
         raise ValueError("Document part not found")
@@ -404,36 +417,139 @@ async def run_extraction(
     if not api_key and collection.provider not in ("local_llama",):
         raise ValueError("API key not configured for this collection")
 
-    prompt_template = collection.prompt_template or DEFAULT_PROMPT_TEMPLATE
-    entity_types_list = "\n".join(f"- {t}" for t in collection.entity_types) if collection.entity_types else "- None specified"
-    event_types_list = "\n".join(f"- {t}" for t in collection.event_types) if collection.event_types else "- None specified"
-    instructions = collection.instructions or "Extract all relevant entities and events."
-    document_text = part.body or "No document provided."
+    messages = _build_extraction_messages(collection, part.body or "")
 
-    user_prompt = prompt_template.replace("{{entity_types}}", entity_types_list).replace("{{event_types}}", event_types_list).replace("{{instructions}}", instructions).replace("{{document}}", document_text)
+    model = get_chat_model(
+        provider=collection.provider,
+        model=collection.model,
+        api_key=api_key,
+        endpoint=collection.endpoint or None,
+    )
+    structured_model = model.with_structured_output(ExtractionSchema)
+    result = await structured_model.ainvoke(messages)
 
-    system_prompt = "You are a knowledge graph extraction assistant. Always respond with valid JSON only, no markdown formatting or explanation."
+    return {
+        "entities": [
+            {
+                "label": e.label,
+                "type": e.type,
+                "start_offset": e.start_offset,
+                "end_offset": e.end_offset,
+            }
+            for e in result.entities
+        ],
+        "events": [
+            {
+                "label": e.label,
+                "type": e.type,
+                "start_offset": e.start_offset,
+                "end_offset": e.end_offset,
+            }
+            for e in result.events
+        ],
+        "relations": [
+            {
+                "source": r.source,
+                "target": r.target,
+                "relation": r.relation,
+            }
+            for r in result.relations
+        ],
+    }
 
-    provider = get_provider(collection.provider)
-    content = await provider.extract(
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
+
+async def run_extraction_stream(
+    session: AsyncSession,
+    collection: Collection,
+    document_part_id: int,
+) -> AsyncGenerator[ExtractionStreamEvent, None]:
+    """Stream LLM tokens during extraction, then yield final parsed results."""
+    part = await document_parts.get_document_part(session, document_part_id)
+    if not part:
+        yield ExtractionStreamEvent(type="error", data="Document part not found")
+        return
+
+    api_key = get_collection_api_key(collection)
+    if not api_key and collection.provider not in ("local_llama",):
+        yield ExtractionStreamEvent(type="error", data="API key not configured")
+        return
+
+    messages = _build_extraction_messages(
+        collection, part.body or "No document provided."
+    )
+
+    model = get_chat_model(
+        provider=collection.provider,
         model=collection.model,
         api_key=api_key,
         endpoint=collection.endpoint or None,
     )
 
+    accumulated = ""
     try:
-        parsed = json.loads(content)
-    except json.JSONDecodeError:
-        json_match = re.search(r"\{[\s\S]*\}", content)
-        if json_match:
-            parsed = json.loads(json_match.group(0))
-        else:
-            raise ValueError("LLM response is not valid JSON")
+        async for chunk in model.astream(messages):
+            content = chunk.content if hasattr(chunk, "content") else ""
+            if content:
+                accumulated += content
+                yield ExtractionStreamEvent(type="token", data=content)
+    except Exception as e:
+        yield ExtractionStreamEvent(type="error", data=str(e))
+        return
 
-    return {
+    # Parse the accumulated text as JSON
+    try:
+        parsed = json.loads(accumulated)
+    except json.JSONDecodeError:
+        json_match = re.search(r"\{[\s\S]*\}", accumulated)
+        if json_match:
+            try:
+                parsed = json.loads(json_match.group(0))
+            except json.JSONDecodeError:
+                yield ExtractionStreamEvent(
+                    type="error", data="LLM response is not valid JSON"
+                )
+                return
+        else:
+            yield ExtractionStreamEvent(
+                type="error", data="LLM response is not valid JSON"
+            )
+            return
+
+    result_data = {
         "entities": parsed.get("entities", []),
         "events": parsed.get("events", []),
         "relations": parsed.get("relations", []),
     }
+    yield ExtractionStreamEvent(type="result", data=json.dumps(result_data))
+    yield ExtractionStreamEvent(type="done", data="")
+
+# TODO: Use langchain templating and prompt work.
+def _build_extraction_messages(collection: Collection, document_text: str) -> list:
+    prompt_template = collection.prompt_template or DEFAULT_PROMPT_TEMPLATE
+    entity_types_list = (
+        "\n".join(f"- {t}" for t in collection.entity_types)
+        if collection.entity_types
+        else "- None specified"
+    )
+    event_types_list = (
+        "\n".join(f"- {t}" for t in collection.event_types)
+        if collection.event_types
+        else "- None specified"
+    )
+    instructions = (
+        collection.instructions or "Extract all relevant entities and events."
+    )
+
+    user_prompt = (
+        prompt_template.replace("{{entity_types}}", entity_types_list)
+        .replace("{{event_types}}", event_types_list)
+        .replace("{{instructions}}", instructions)
+        .replace("{{document}}", document_text)
+    )
+
+    system_prompt = "You are a knowledge graph extraction assistant. Always respond with valid JSON only, no markdown formatting or explanation."
+
+    return [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_prompt),
+    ]

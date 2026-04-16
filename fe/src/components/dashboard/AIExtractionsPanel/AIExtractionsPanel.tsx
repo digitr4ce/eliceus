@@ -1,10 +1,11 @@
-import { Loader2, Play, CheckCircle2 } from "lucide-react"
+import { Loader2, Play, CheckCircle2, Bug } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorBanner } from "@/components/ui/error-banner"
 import { Textarea } from "@/components/ui/textarea"
 import type { ExtractionResult } from "@/types"
+import { LLMStreamDebugPanel } from "@/components/dashboard/LLMStreamDebugPanel/LLMStreamDebugPanel"
 import { ResultsSection } from "./ResultsSection"
 
 type AIExtractionsPanelProps = {
@@ -15,6 +16,12 @@ type AIExtractionsPanelProps = {
   results: ExtractionResult | null
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
   onRun: () => void
+  debugMode: boolean
+  onDebugToggle: (enabled: boolean) => void
+  streamText?: string
+  isStreaming?: boolean
+  streamError?: string | null
+  streamResults?: ExtractionResult | null
 }
 
 export function AIExtractionsPanel({
@@ -25,6 +32,12 @@ export function AIExtractionsPanel({
   results,
   textareaRef,
   onRun,
+  debugMode,
+  onDebugToggle,
+  streamText,
+  isStreaming,
+  streamError,
+  streamResults,
 }: AIExtractionsPanelProps) {
   return (
     <div className="flex h-full flex-col">
@@ -43,7 +56,16 @@ Available tokens:
            className="h-full w-full resize-none font-mono text-xs focus-visible:ring-0 "
         />
 
-        <div className="mt-2 flex justify-end">
+        <div className="mt-2 flex items-center justify-between">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onDebugToggle(!debugMode)}
+          >
+            <Bug className="mr-1 h-3 w-3" />
+            {debugMode ? "Debug On" : "Debug Off"}
+          </Button>
+
           <Button
             size="sm"
             onClick={onRun}
@@ -65,7 +87,18 @@ Available tokens:
 
         {error && <ErrorBanner message={error} className="mt-3" />}
 
-        {results && (
+        {debugMode && (
+          <div className="mt-3">
+            <LLMStreamDebugPanel
+              streamText={streamText ?? ""}
+              isStreaming={isStreaming ?? false}
+              streamError={streamError ?? null}
+              streamResults={streamResults ?? null}
+            />
+          </div>
+        )}
+
+        {!debugMode && results && (
           <div className="mt-3 space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-medium text-green-600">
               <CheckCircle2 className="h-3.5 w-3.5" />

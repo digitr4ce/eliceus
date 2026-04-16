@@ -1,4 +1,8 @@
+import json
+from typing import AsyncIterable
+
 from fastapi import APIRouter, HTTPException
+from fastapi.sse import EventSourceResponse
 
 from app.api.deps import get_collection_or_404
 from app.db.db import SessionDep
@@ -12,6 +16,7 @@ from app.schemas import (
     CollectionUpdate,
     ExtractionRequest,
     ExtractionResponse,
+    ExtractionStreamEvent,
 )
 from app.services import knowledge
 
@@ -131,3 +136,12 @@ async def run_extraction(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return ExtractionResponse(**result)
+
+
+@router.post("/{collection_id}/extract/stream", response_class=EventSourceResponse)
+async def stream_extraction(
+    collection_id: int, payload: ExtractionRequest, session: SessionDep
+) -> AsyncIterable[ExtractionStreamEvent]:
+    collection = await get_collection_or_404(session, collection_id)
+    async for event in knowledge.run_extraction_stream(session, collection, payload.document_part_id):
+        yield event

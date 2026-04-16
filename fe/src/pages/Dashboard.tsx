@@ -28,6 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAIExtraction } from "@/hooks/useAIExtraction"
+import { useExtractionStream } from "@/hooks/useExtractionStream"
 import { useSelection } from "@/hooks/useSelection"
 import type { Collection, Document, DocumentWithParts, UpdateCollectionPayload } from "@/types"
 import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog/DocumentUploadDialog"
@@ -47,6 +48,7 @@ export function Dashboard() {
   const [newCollectionTitle, setNewCollectionTitle] = useState("")
   const [layoutMode, setLayoutMode] = useState<"stacked" | "sidebyside">("stacked")
   const [prompt, setPrompt] = useState("")
+  const [debugMode, setDebugMode] = useState(false)
 
   const {
     selectionRef,
@@ -62,6 +64,14 @@ export function Dashboard() {
     textareaRef,
     runExtraction,
   } = useAIExtraction()
+
+  const {
+    streamText,
+    isStreaming,
+    streamError,
+    streamResults,
+    runStream,
+  } = useExtractionStream()
 
   const collectionsQuery = useCollectionsQuery()
   const collections = collectionsQuery.data ?? []
@@ -139,11 +149,15 @@ export function Dashboard() {
 
   const handleRunExtraction = () => {
     if (!selectedCollection || !selectedPartId) return
-    runExtraction(
-      (collId, partId) => extractionMutation.mutateAsync({ collectionId: collId, documentPartId: partId }),
-      selectedCollection.id,
-      selectedPartId,
-    )
+    if (debugMode) {
+      runStream(selectedCollection.id, selectedPartId)
+    } else {
+      runExtraction(
+        (collId, partId) => extractionMutation.mutateAsync({ collectionId: collId, documentPartId: partId }),
+        selectedCollection.id,
+        selectedPartId,
+      )
+    }
   }
 
   const handleInsertToken = (token: string) => {
@@ -215,6 +229,7 @@ export function Dashboard() {
           </Card>
 
           <Card className="flex min-w-0 flex-1 overflow-hidden">
+            {/* TODO: This view is starting to get quite a lot of props. Think about using a context. */}
             <AnnotateView
               document={selectedDocumentWithParts}
               selectedPartId={selectedPartId}
@@ -224,12 +239,18 @@ export function Dashboard() {
               onDocumentUpdated={handleDocumentUpdated}
               prompt={prompt}
               onPromptChange={setPrompt}
-              isLoading={isExtracting}
-              error={extractionError}
-              results={extractionResults}
+              isLoading={debugMode ? isStreaming : isExtracting}
+              error={debugMode ? streamError : extractionError}
+              results={debugMode ? streamResults : extractionResults}
               textareaRef={textareaRef}
               onRunExtraction={handleRunExtraction}
               layoutMode={layoutMode}
+              debugMode={debugMode}
+              onDebugToggle={setDebugMode}
+              streamText={streamText}
+              isStreaming={isStreaming}
+              streamError={streamError}
+              streamResults={streamResults}
             />
           </Card>
 
