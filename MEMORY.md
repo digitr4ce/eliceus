@@ -64,9 +64,10 @@ Root `.env` (copy from `env.example`):
 **Collection** (top-level) → **Documents** → **DocumentParts** → **Spans**
 
 - Collections group documents and hold AI provider config (provider, encrypted API key, endpoint, model, entity/event types, instructions, prompt template).
+- Collections also hold `entity_type_colors` (JSONB) — a mapping of entity and event type names to hex colors for highlight rendering.
 - Documents belong to a collection (`collection_id` FK). No `body` field — text lives in DocumentParts.
 - DocumentParts have `position` (integer ordering) and `body` (text content). Belong to a document.
-- Spans reference a single `document_part_id` (no cross-part spans).
+- Spans reference a `document_part_id` and optionally an `entity_id` or `event_id` FK (no cross-part spans).
 - Entities and Events are collection-scoped but viewable per-document.
 
 ## API Routes (Backend)
@@ -101,18 +102,34 @@ Root `.env` (copy from `env.example`):
 | Method | Route | Description |
 |---|---|---|
 | `POST` | `/spans` | Create span from document part text |
+| `PATCH` | `/spans/{id}` | Update span offsets/text |
 
 ### Entities (`/entities`)
 | Method | Route | Description |
 |---|---|---|
 | `GET` | `/entities` | List entities (limit/offset) |
 | `POST` | `/entities` | Create entity from span (document_part_id) |
+| `GET` | `/entities/{id}` | Get entity |
+| `PUT` | `/entities/{id}` | Update entity (label, type, properties) |
+| `DELETE` | `/entities/{id}` | Delete entity + associated spans |
+| `POST` | `/entities/{id}/alias` | Create ALIAS_OF edge (nickname → main entity) |
+| `DELETE` | `/entities/{id}/alias` | Remove ALIAS_OF edge for entity |
+| `GET` | `/entities/{id}/aliases` | Get alias info `{ main, nicknames }` |
 
 ### Events (`/events`)
 | Method | Route | Description |
 |---|---|---|
 | `GET` | `/events` | List events (limit/offset) |
 | `POST` | `/events` | Create event from span (document_part_id) |
+| `GET` | `/events/{id}` | Get event |
+| `PUT` | `/events/{id}` | Update event (label, type, properties) |
+| `DELETE` | `/events/{id}` | Delete event + associated spans |
+
+### Annotations (`/annotations`)
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/annotations/documents/{id}` | List annotations for all parts of a document |
+| `GET` | `/annotations/document-parts/{id}` | List annotations for a single part |
 
 ### Links (`/links`)
 | Method | Route | Description |
@@ -150,13 +167,13 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - Graph visualization uses `@xyflow/react` with dagre auto-layout (`components/graphLayout.ts`).
 - Text selection handled by custom `useSelection` hook (`hooks/useSelection.ts`).
 - AI extraction handled by `useAIExtraction` hook (`hooks/useAIExtraction.ts`) — calls backend extraction endpoint.
-- Notifications use Sonner toasts (`toast.success()`, `toast.error()`).
-- `<Toaster />` is mounted in `main.tsx` with `position="bottom-right"`.
-- No barrel exports for components — use explicit file path imports.
-- Types have a barrel export at `types/index.ts`.
-- **Constants organization**: Component-specific constants go in a `constants.ts` file in the component's directory. Shared constants go in `src/lib/constants.ts`.
-- **Component organization**: Multi-component dashboard files are split into folders (e.g., `SidebarPanel/ItemCard.tsx`, `SidebarPanel/Section.tsx`).
-- **SidebarPanel** uses a Select dropdown (not tabs) to switch between "Nodes & Edges", "AI Config", and "Prompts" views.
+- AI extraction streaming handled by `useExtractionStream` hook (`hooks/useExtractionStream.ts`) — SSE streaming with LLM debug panel.
+- **SpanHighlight** (`components/dashboard/SpanHighlight/`): Renders document text with colored `<mark>` elements for entity/event annotations. Uses `resolveSegments()` sweep-line algorithm in `utils.ts` to split text into segments (handles nested/overlapping spans with identical start offsets). Overlapping spans use gradient blending with a `Layers` icon badge and popover with clickable pill buttons to switch between annotations. Color logic in `lib/colors.ts` and `SpanHighlight/constants.ts`.
+- **EntityMark**: Colored `<mark>` with click-to-open Popover (not hover) showing entity label, type (colored badge), span text and offsets, alias/coreference info, and inline edit forms for entity label/type and span offsets. Nickname entities show "Refers to: **MainEntity**" with unlink button. Main entities show "Aliases: She, her" list. "Make alias of…" entity picker creates ALIAS_OF edges. Popover has explicit `X` close button.
+- **EventMark**: Dashed underline `<mark>` with click-to-open Popover showing event label, type, span text and offsets. Popover has explicit `X` close button.
+- **UXConfigPanel** (`components/dashboard/UXConfigPanel/UXConfigPanel.tsx`): Dedicated panel for entity and event type color configuration (moved out of `AIConfigPanel`). Computes missing colors on mount using `generateColorForType()` (deterministic hash from curated 25-color palette in `lib/colors.ts`). Priority: existing custom → hardcoded default → auto-generated. Colors are auto-saved immediately via `onUpdate`. Reset button falls back to auto-generated or default color. Uses `key={collection.id}` pattern for clean re-mount on collection change. Derives types from both `collection.entity_types`/`event_types` AND actual entity/event types in the database (via `entities` and `events` props), so manually created types like "Meeting" always appear.
+- **Auto-type registration**: Creating or updating an entity/event automatically adds its type to the collection's `entity_types`/`event_types` arrays (backend: `knowledge._ensure_type_on_collection`). This keeps the collection's type lists in sync with actual usage.
+- **SidebarPanel** uses a Select dropdown (not tabs) to switch between "Nodes & Edges", "AI Config", "UX Config", and "Prompts" views.
 
 ### ESLint (eslint-plugin-react-hooks v7)
 
@@ -179,6 +196,9 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - `<Field>` / `<FieldGroup>` / `<FieldLabel>` / `<FieldDescription>` / `<FieldError>` (`components/ui/field.tsx`): shadcn v4-style form field components with `data-invalid` and `data-disabled` attribute support.
 <!-- TODO: This again. Get rid of legacy code. -->
 - `<FormField>` / `<FormGrid>` (`components/ui/form-field.tsx`): Legacy layout helpers. Prefer `<Field>`/`<FieldGroup>` in new code.
+- `<SectionHeader>` (`components/ui/section-header.tsx`): Uppercase tracking-wider muted text for section headings.
+- `<SectionDivider>` (`components/ui/section-divider.tsx`): Border-top separator with configurable spacing (`sm`/`md`).
+- `<Badge>` (`components/ui/badge.tsx`): CVA-based badge with `asChild` support, uses `twMerge` (not `cn`).
 
 ## Backend Notes
 
@@ -187,7 +207,12 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - Dependency injection helpers in `api/deps.py`: `get_collection_or_404`, `get_document_or_404`, `get_document_part_or_404`
 - Business logic lives in `services/knowledge.py`
 - Graph operations in `repositories/graph.py` use AGE Cypher queries (collection-scoped)
+- Entity/Event CRUD in `repositories/entities.py` and `repositories/events.py`
+- Span annotations fetched via `repositories/spans.py` — `list_annotations_for_document()` and `list_annotations_for_document_part()` join spans with entities/events
+- Span model has `entity_id` and `event_id` nullable FKs — set when creating entities/events from spans
+- Graph edges: `MENTIONS` (Document→Entity), `OCCURS_IN` (Event→Document), `INVOLVES` (Event→Entity), `HAS_SPAN` (Event→Document with offset metadata), `ALIAS_OF` (Entity→Entity, nickname→main)
 - `metadata` column on `Collection` is stored as `metadata_` in SQLModel (SQLAlchemy reserved word). A `field_validator` in `CollectionRead` handles the alias.
+- `entity_type_colors` column on `Collection` stores a JSONB map of type→hex color for annotation highlighting.
 <!-- TODO: N+1 issue? -->
 - Async SQLAlchemy can't lazy-load relationships — use `selectinload()` (e.g., `selectinload(Document.parts)`) when fetching documents with parts.
 - API key encryption uses Fernet (`core/crypto.py`): `encrypt_api_key()`, `decrypt_api_key()`, `mask_api_key()`.
@@ -200,6 +225,8 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - After `bulk_insert` with explicit IDs, always add `SELECT setval(...)` to reset sequences.
 
 ## Known Issues / TODOs
+
+- **NEVER delete TODO comments**: TODOs are intentional markers for future work. Always preserve them when editing files.
 
 - Graph AGE queries for collection-scoped entities/events use `BELONGS_TO` edge but `ensure_collection_node` + `BELONGS_TO` edge between Document and Collection nodes isn't fully wired in `ensure_document_node`.
 - No BE tests written yet.

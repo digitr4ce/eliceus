@@ -1,9 +1,12 @@
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from app.models.span import Span
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, Relationship, SQLModel
 
 from app.models.types import Vector
 
@@ -28,3 +31,5 @@ class Event(SQLModel, table=True):
             server_default=sa.text("now()"),
         )
     )
+
+    spans: list["Span"] = Relationship(back_populates="event")

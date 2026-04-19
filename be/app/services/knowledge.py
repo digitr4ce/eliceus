@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_value, encrypt_value, mask_key
 from app.models import Collection, Document, DocumentPart, Entity, Event, Span
-from app.repositories import document_parts, documents, graph, spans
+from app.repositories import document_parts, graph, spans
 from app.schemas.ai import ExtractionSchema, ExtractionStreamEvent
 from app.services.ai.provider_factory import get_chat_model
+from app.api.deps import get_collection_for_document_part_or_404
 
 # TODO: This is getting big. Extract prompt template to its own area near langchain code. Separate the rest into logical parts.
 
@@ -68,6 +69,34 @@ def _validate_offsets(start_offset: int, end_offset: int) -> None:
         raise ValueError("Invalid selection offsets.")
 
 
+async def _ensure_type_on_collection(
+    session: AsyncSession,
+    collection: Collection,
+    type_value: str | None,
+    field: str,
+) -> bool:
+    """Add a new type to the collection's entity_types or event_types if not present.
+    Returns True if the collection was modified."""
+    if not type_value:
+        return False
+    existing: list[str] = getattr(collection, field, []) or []
+    if type_value not in existing:
+        updated = [*existing, type_value]
+        setattr(collection, field, updated)
+        session.add(collection)
+        await session.flush()
+        return True
+    return False
+
+
+async def _get_collection_for_document_part(
+    session: AsyncSession,
+    document_part_id: int,
+) -> Collection:
+
+    return await get_collection_for_document_part_or_404(session, document_part_id)
+
+
 async def _create_span_record(
     session: AsyncSession,
     document_part_id: int,
@@ -100,6 +129,7 @@ async def create_collection(
     event_types: list[str] | None = None,
     instructions: str = "Extract all relevant entities and events from the document. Be precise with offsets.",
     prompt_template: str = "",
+    entity_type_colors: dict[str, str] | None = None,
 ) -> Collection:
     # TODO: We should create protected routes and guards.
     encrypted_key = encrypt_value(api_key) if api_key else ""
@@ -117,6 +147,7 @@ async def create_collection(
         event_types=event_types or ["Action", "Interaction", "Change"],
         instructions=instructions,
         prompt_template=prompt_template or DEFAULT_PROMPT_TEMPLATE,
+        entity_type_colors=entity_type_colors,
     )
     session.add(collection)
     await session.flush()
@@ -136,7 +167,7 @@ async def update_collection(
     if "metadata" in updates:
         updates["metadata_"] = updates.pop("metadata")
     for key, value in updates.items():
-        if value is not None and hasattr(collection, key):
+        if hasattr(collection, key):
             setattr(collection, key, value)
     session.add(collection)
     await session.commit()
@@ -303,11 +334,17 @@ async def create_entity_from_span(
     session.add(entity)
     await session.flush()
 
+    span.entity_id = entity.id
+    session.add(span)
+    await session.flush()
+
     part = await document_parts.get_document_part(session, document_part_id)
     document_id = part.document_id if part else None
 
     if document_id:
         await graph.ensure_document_node(session, document_id)
+        collection = await _get_collection_for_document_part(session, document_part_id)
+        await _ensure_type_on_collection(session, collection, type, "entity_types")
     await graph.ensure_entity_node(session, entity.id)
     await graph.create_mentions_edge(
         session,
@@ -322,7 +359,7 @@ async def create_entity_from_span(
     await session.refresh(entity)
     return entity
 
-
+# TODO: Rework this function
 async def create_event_from_span(
     session: AsyncSession,
     document_part_id: int,
@@ -334,7 +371,7 @@ async def create_event_from_span(
     properties: dict | None,
     embedding: list[float] | None,
 ) -> Event:
-    await _create_span_record(
+    span = await _create_span_record(
         session,
         document_part_id=document_part_id,
         start_offset=start_offset,
@@ -366,9 +403,24 @@ async def create_event_from_span(
     session.add(event)
     await session.flush()
 
+    span.event_id = event.id
+    session.add(span)
+    await session.flush()
+
     if document_id:
         await graph.ensure_document_node(session, document_id)
+        collection = await _get_collection_for_document_part(session, document_part_id)
+        await _ensure_type_on_collection(session, collection, type, "event_types")
     await graph.ensure_event_node(session, event.id)
+    await graph.create_event_has_span_edge(
+        session,
+        event_id=event.id,
+        document_id=document_id or 0,
+        span_id=span.id,
+        document_part_id=document_part_id,
+        start_offset=start_offset,
+        end_offset=end_offset,
+    )
     await graph.create_event_occurs_in(session, event.id, document_id or 0)
     for entity_id in entity_ids:
         await graph.ensure_entity_node(session, entity_id)
@@ -522,6 +574,7 @@ async def run_extraction_stream(
     }
     yield ExtractionStreamEvent(type="result", data=json.dumps(result_data))
     yield ExtractionStreamEvent(type="done", data="")
+
 
 # TODO: Use langchain templating and prompt work.
 def _build_extraction_messages(collection: Collection, document_text: str) -> list:

@@ -6,6 +6,7 @@ from app.schemas.ai import (
     ExtractedEvent,
     ExtractedRelation,
 )
+from app.schemas.annotation import AnnotationNode, AnnotationRead
 from app.schemas.collection import CollectionCreate, CollectionRead, CollectionUpdate
 from app.schemas.document import (
     DocumentCreate,
@@ -18,8 +19,14 @@ from app.schemas.document_part import (
     DocumentPartRead,
     DocumentPartUpdate,
 )
-from app.schemas.entity import EntityFromSpanCreate, EntityRead
-from app.schemas.event import EventFromSpanCreate, EventRead
+from app.schemas.entity import (
+    AliasCreate,
+    AliasInfo,
+    EntityFromSpanCreate,
+    EntityRead,
+    EntityUpdate,
+)
+from app.schemas.event import EventFromSpanCreate, EventRead, EventUpdate
 from app.schemas.graph import GraphExportModel
 from app.schemas.links import LinkCreate
-from app.schemas.span import SpanCreate, SpanRead
+from app.schemas.span import SpanCreate, SpanRead, SpanUpdate

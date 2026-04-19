@@ -41,6 +41,7 @@ eliceus/
 │   │   │   └── knowledge.ts     # API hooks (TanStack Query)
 │   │   ├── components/
 │   │   │   ├── ui/              # shadcn/ui primitives
+│   │   │   │   ├── badge.tsx         # CVA-based badge with asChild support
 │   │   │   │   ├── button.tsx
 │   │   │   │   ├── card.tsx
 │   │   │   │   ├── collapsible.tsx
@@ -52,13 +53,16 @@ eliceus/
 │   │   │   │   ├── input.tsx
 │   │   │   │   ├── label.tsx
 │   │   │   │   ├── legend-badge.tsx
+│   │   │   │   ├── popover.tsx       # Click-to-open panels for span annotations
 │   │   │   │   ├── select.tsx
 │   │   │   │   ├── separator.tsx
 │   │   │   │   ├── sonner.tsx
 │   │   │   │   ├── tabs.tsx
 │   │   │   │   ├── text-preview.tsx
 │   │   │   │   ├── textarea.tsx
-│   │   │   │   └── tooltip.tsx
+│   │   │   │   ├── tooltip.tsx
+│   │   │   │   ├── section-header.tsx  # Uppercase tracking-wider muted text for section headings
+│   │   │   │   └── section-divider.tsx # Border-top separator with configurable spacing
 │   │   │   ├── dashboard/       # Domain components (each in its own folder)
 │   │   │   │   ├── AIConfigPanel/
 │   │   │   │   │   ├── AIConfigPanel.tsx  # react-hook-form + zod, Save button
@@ -76,7 +80,7 @@ eliceus/
 │   │   │   │   │   └── DocumentUploadDialog.tsx
 │   │   │   │   ├── DocumentViewer/
 │   │   │   │   │   ├── constants.ts
-│   │   │   │   │   └── DocumentViewer.tsx  # Part tabs, add-part button
+│   │   │   │   │   └── DocumentViewer.tsx  # Part tabs, add-part button, SpanHighlight integration
 │   │   │   │   ├── EntityDialog.tsx          # Single component, no folder needed
 │   │   │   │   ├── EventDialog/
 │   │   │   │   │   └── EventDialog.tsx
@@ -88,6 +92,14 @@ eliceus/
 │   │   │   │   ├── SelectionMenu/
 │   │   │   │   │   ├── constants.ts
 │   │   │   │   │   └── SelectionMenu.tsx
+│   │   │   │   ├── SpanHighlight/        # Entity/event annotation highlighting in document text
+│   │   │   │   │   ├── SpanHighlight.tsx  # Renders annotated text with colored spans
+│   │   │   │   │   ├── EntityMark.tsx     # Colored <mark> with hover Popover (EntityHoverPanel)
+│   │   │   │   │   ├── EventMark.tsx      # Dashed underline <mark> with hover Popover (EventHoverPanel)
+│   │   │   │   │   ├── constants.ts       # DEFAULT_ENTITY_TYPE_COLORS, DEFAULT_EVENT_TYPE_COLORS, opacity values
+│   │   │   │   │   └── utils.ts           # resolveSegments() sweep-line for text→segment splitting
+│   │   │   │   ├── UXConfigPanel/
+│   │   │   │   │   └── UXConfigPanel.tsx  # Auto-saved entity/event type color pickers, auto-compute on mount
 │   │   │   │   └── SidebarPanel/
 │   │   │   │       ├── constants.ts
 │   │   │   │       ├── ItemCard.tsx
@@ -95,15 +107,17 @@ eliceus/
 │   │   │   │       └── SidebarPanel.tsx    # Select dropdown for view switching
 │   │   │   └── GraphView.tsx    # React Flow visualization
 │   │   ├── lib/
-│   │   │   ├── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
-│   │   │   └── utils.ts         # cn() utility
+│   │   │   ├── colors.ts        # getEntityTypeColor(), getEventTypeColor(), generateColorForType(), resolveTypeColor(), curated COLOR_PALETTE (25 colors)
+│   │   │   └── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
 │   │   ├── hooks/
 │   │   │   ├── useAIExtraction.ts  # AI extraction state + LLM calls
+│   │   │   ├── useExtractionStream.ts  # SSE streaming extraction
 │   │   │   └── useSelection.ts     # Text selection hook
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
 │   │   ├── types/
 │   │   │   ├── ai.ts            # ExtractionResult
-│   │   │   ├── collection.ts    # Collection, AIProvider, Create/UpdateCollectionPayload
+│   │   │   ├── annotation.ts     # Annotation, AnnotationNode, AliasInfo (span+entity/event + alias metadata)
+│   │   │   ├── collection.ts    # Collection, AIProvider, Create/UpdateCollectionPayload (includes entity_type_colors)
 │   │   │   ├── common.ts        # FromSpanSelection (document_part_id)
 │   │   │   ├── document.ts     # Document, DocumentWithParts
 │   │   │   ├── document_part.ts # DocumentPart, Create/UpdateDocumentPartPayload
@@ -120,24 +134,25 @@ eliceus/
 │   │   │   ├── deps.py          # Dependency injection (get_collection_or_404, get_document_or_404, get_document_part_or_404)
 │   │   │   └── v1/
 │   │   │       ├── api.py       # Router assembly
-│   │   │       └── endpoints/
-│   │   │           ├── collections.py    # Collection CRUD + extract + nested resources
-│   │   │           ├── document_parts.py # DocumentPart CRUD
-│   │   │           ├── documents.py     # Collection-scoped document CRUD + upload
-│   │   │           ├── spans.py        # Span creation
-│   │   │           ├── entities.py     # Entity CRUD from spans (document_part_id)
-│   │   │           ├── events.py       # Event CRUD from spans (document_part_id)
-│   │   │           ├── links.py        # Link creation (graph edges)
-│   │   │           └── graph.py       # Full graph export
+│   │   │   └── endpoints/
+│   │   │       ├── annotations.py   # Annotation listing (per document or per part)
+│   │   │       ├── collections.py    # Collection CRUD + extract + nested resources
+│   │   │       ├── document_parts.py # DocumentPart CRUD
+│   │   │       ├── documents.py     # Collection-scoped document CRUD + upload
+│   │   │       ├── entities.py     # Entity CRUD + alias management (create from span, get, update, delete, alias ops)
+│   │   │       ├── events.py       # Event CRUD (create from span, get, update, delete)
+│   │   │       ├── links.py        # Link creation (graph edges)
+│   │   │       ├── spans.py        # Span creation + update (PATCH)
+│   │   │       └── graph.py       # Full graph export
 │   │   ├── core/
 │   │   │   ├── config.py        # Pydantic settings (includes ENCRYPTION_KEY)
 │   │   │   └── crypto.py        # Fernet encrypt/decrypt/mask utilities
 │   │   ├── db/db.py             # Engine, session, connection
 │   │   ├── models/
-│   │   │   ├── collection.py    # Collection model with AI config fields
+│   │   │   ├── collection.py    # Collection model with AI config fields + entity_type_colors
 │   │   │   ├── document.py     # Document model (collection_id FK, no body)
 │   │   │   ├── document_part.py # DocumentPart model (position, body)
-│   │   │   ├── span.py         # Span model (document_part_id FK)
+│   │   │   ├── span.py         # Span model (document_part_id FK, entity_id FK, event_id FK)
 │   │   │   ├── entity.py
 │   │   │   ├── event.py
 │   │   │   └── types.py
@@ -145,18 +160,21 @@ eliceus/
 │   │   │   ├── collections.py   # Collection queries
 │   │   │   ├── document_parts.py # DocumentPart queries
 │   │   │   ├── documents.py    # Document queries (eager-load parts)
-│   │   │   ├── spans.py        # Span queries (document_part_id)
-│   │   │   ├── graph.py        # AGE Cypher graph operations (collection-scoped)
+│   │   │   ├── entities.py     # Entity CRUD queries (get, update, delete)
+│   │   │   ├── events.py       # Event CRUD queries (get, update, delete)
+│   │   │   ├── spans.py        # Span queries (document_part_id), annotations, update, get
+│   │   │   ├── graph.py        # AGE Cypher graph operations (collection-scoped, HAS_SPAN edge)
 │   │   │   └── age.py          # (legacy/alias)
 │   │   ├── schemas/
+│   │   │   ├── annotation.py    # AnnotationRead, AnnotationNode (span+entity/event)
 │   │   │   ├── common.py        # Mixin base classes (KnowledgeNodeCreate, TimestampedRead)
-│   │   │   ├── collection.py   # CollectionCreate/Update/Read
+│   │   │   ├── collection.py   # CollectionCreate/Update/Read (includes entity_type_colors)
 │   │   │   ├── document_part.py # DocumentPartCreate/Update/Read
 │   │   │   ├── document.py     # DocumentReadWithParts
 │   │   │   ├── ai.py           # ExtractionRequest/Response
-│   │   │   ├── span.py
-│   │   │   ├── entity.py
-│   │   │   ├── event.py
+│   │   │   ├── span.py         # SpanCreate, SpanRead, SpanUpdate
+│   │   │   ├── entity.py       # EntityFromSpanCreate, EntityRead, EntityUpdate
+│   │   │   ├── event.py        # EventFromSpanCreate, EventRead, EventUpdate
 │   │   │   ├── links.py
 │   │   │   ├── graph.py
 │   │   │   └── __init__.py
@@ -188,13 +206,18 @@ eliceus/
 - Types have a barrel export at `types/index.ts`
 - UI primitives live in `components/ui/`, domain components in `components/dashboard/`
 - All API hooks are in `api/knowledge.ts`
-- `cn()` from `@/lib/utils` for className merging
+- **`cn()` / `twMerge()`**: This project uses `twMerge` from `tailwind-merge` directly (not a `cn()` utility). shadcn-generated components may reference `@/lib/utils` but the project convention is `twMerge` imported directly.
+- **SpanHighlight**: The `SpanHighlight` component renders annotated text by splitting the document body into segments (plain text, entity annotations, event annotations, overlap zones). Each entity span is wrapped in `<EntityMark>` which uses a Radix Popover to show entity details on hover, including alias/coreference info. Event spans use dashed underline styling. Overlapping annotations use blended opacity layers. Nickname spans inherit the main entity's type color. Color logic lives in `lib/colors.ts` and `SpanHighlight/constants.ts`.
+- **Color auto-assignment**: `UXConfigPanel` computes missing colors on mount using `generateColorForType()` (deterministic hash from curated 25-color palette in `lib/colors.ts`). Priority: existing custom → hardcoded default → auto-generated. Colors are auto-saved immediately via `onUpdate`. The `key={collection.id}` pattern forces clean re-mount on collection change. Types are derived from both `collection.entity_types`/`event_types` AND actual entity/event types in the database, so manually created types like "Meeting" always appear.
+- **Auto-type registration**: Creating or updating an entity/event automatically adds its type to the collection's `entity_types`/`event_types` arrays (backend: `knowledge._ensure_type_on_collection`). This keeps the collection's type lists in sync with actual usage.
+- **Annotations API**: `GET /annotations/documents/{id}` and `/annotations/document-parts/{id}` return span data joined with their associated entity/event via `entity_id`/`event_id` FKs on the Span model. The FE fetches these via `useDocumentAnnotationsQuery` and passes them down through `AnnotateView` → `DocumentViewer` → `SpanHighlight`.
 - **Forms**: Use `react-hook-form` + `zod` + `@hookform/resolvers/zod` for all form state and validation. Use `Controller` from react-hook-form for controlled inputs. Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field` for form field layout. Never trigger mutations on blur or change — always use a Save/Submit button.
 - **Constants organization**: Move constants to their own files. Component-specific constants go in a `constants.ts` file in the component's directory. Shared constants used across multiple components go in `src/lib/constants.ts`.
 - **Component organization**: Any file in the dashboard folder that includes multiple components should be split up as follows: create a folder with the name of the main component and inside add a file for each component. For example: `SidebarPanel` would be the folder name, and `ItemCard.tsx` and `Section.tsx` would be files, as well as `SidebarPanel.tsx`.
 - **Reusable container components**: When a pattern of `<div>` with repeated Tailwind classes emerges (e.g., cards, form grids, empty states), extract it into a reusable component in `components/ui/`. Prefer `<Card>`, `<FormField>`, `<FormGrid>`, `<TextPreview>`, `<EmptyState>`, `<ErrorBanner>`, and `<LegendBadge>` over raw divs with Tailwind class strings. Custom React components for layout containers are encouraged over inline "Tailwind vomit".
 <!-- TODO: I do not like this replacement stuff. Why not use only one version?-->
 - **Reusable field components**: Use `<Field>`, `<FieldGroup>`, `<FieldLabel>`, `<FieldDescription>`, `<FieldError>` from `components/ui/field` for form fields. These replace `<FormField>` from `form-field.tsx` in new code. `<FormField>` and `<FormGrid>` (layout helpers) remain in `form-field.tsx` for backward compatibility.
+<!-- TODO: This is weird. Why use incompatible libraries? Get rid of legacy code. -->
 - **Notifications**: Use `toast` from `sonner` for all user-facing success/error feedback. Keep `console.error` for debugging. Do not use status bar text for errors.
 - **Collapsible flex-grow pattern**: When building collapsible sections where open sections should expand to fill freed space, use `flex min-h-0 flex-col` on the Collapsible wrapper with conditional `flex-1` (open) or `flex-[0_0_auto]` (closed). The parent container must be `flex min-h-0 flex-col overflow-hidden`.
 - **ESLint `react-hooks/set-state-in-effect` rule** (`eslint-plugin-react-hooks` v7+): Catches all `setState` calls directly in effect bodies. Calls inside nested callbacks (event handlers, rAF) pass lint fine. For components that inherently require DOM measurement → state update (e.g. `SelectionMenu`), use a block `/* eslint-disable react-hooks/set-state-in-effect */` around the specific effects with a comment explaining why.
@@ -231,6 +254,8 @@ poetry run pytest  # Run tests
 ```
 
 ## Important Notes
+
+- **NEVER delete TODO comments**: TODO comments are intentional markers for future work. When editing files, always preserve them — never remove, overwrite, or "clean up" TODOs unless explicitly asked to.
 
 - **No unused code**: This project has been cleaned of dead code. Do not re-introduce unused components, hooks, functions, or config fields.
 - **DialogPortal** in `dialog.tsx` is intentionally not exported — it's used internally by `DialogContent`.

@@ -1,10 +1,15 @@
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
 
-from app.api.deps import get_document_part_or_404
+from app.api.deps import (
+    get_collection_for_document_part_or_404,
+    get_document_part_or_404,
+    get_event_or_404,
+)
 from app.db.db import SessionDep
-from app.models import Event
-from app.schemas import EventFromSpanCreate, EventRead
+from app.models import Event, Span
+from app.repositories import events as event_repo
+from app.schemas import EventFromSpanCreate, EventRead, EventUpdate
 from app.services import knowledge
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -40,3 +45,43 @@ async def create_event(payload: EventFromSpanCreate, session: SessionDep) -> Eve
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return event
+
+
+@router.get("/{event_id}", response_model=EventRead)
+async def get_event(event_id: int, session: SessionDep) -> Event:
+    return await get_event_or_404(session, event_id)
+
+
+@router.put("/{event_id}", response_model=EventRead)
+async def update_event(
+    event_id: int, payload: EventUpdate, session: SessionDep
+) -> Event:
+    event = await get_event_or_404(session, event_id)
+    updates = payload.model_dump(exclude_unset=True)
+    result = await event_repo.update_event(
+        session,
+        event,
+        label=updates.get("label"),
+        type=updates.get("type"),
+        properties=updates.get("properties"),
+    )
+    if "type" in updates and updates["type"]:
+        span_result = await session.execute(
+            select(Span).where(Span.event_id == event_id).limit(1)
+        )
+        # TODO: The same searching for the collection. Find a better method.
+        span = span_result.scalar_one_or_none()
+        if span:
+            collection = await get_collection_for_document_part_or_404(
+                session, span.document_part_id
+            )
+            await knowledge._ensure_type_on_collection(
+                session, collection, updates["type"], "event_types"
+            )
+    return result
+
+
+@router.delete("/{event_id}", status_code=204)
+async def delete_event(event_id: int, session: SessionDep) -> None:
+    event = await get_event_or_404(session, event_id)
+    await event_repo.delete_event(session, event)

@@ -14,6 +14,9 @@ export type Collection = {
   event_types: string[]
   instructions: string
   prompt_template: string
+  entity_type_colors: Record<string, string> | null
+  entity_border_color: string | null
+  event_border_color: string | null
   api_key_masked: string
 } & Timestamped
 
@@ -28,6 +31,9 @@ export type CreateCollectionPayload = {
   event_types?: string[]
   instructions?: string
   prompt_template?: string
+  entity_type_colors?: Record<string, string> | null
+  entity_border_color?: string | null
+  event_border_color?: string | null
 }
 
 export type UpdateCollectionPayload = {
@@ -41,4 +47,7 @@ export type UpdateCollectionPayload = {
   event_types?: string[]
   instructions?: string
   prompt_template?: string
+  entity_type_colors?: Record<string, string> | null
+  entity_border_color?: string | null
+  event_border_color?: string | null
 }

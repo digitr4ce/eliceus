@@ -43,6 +43,28 @@ class Collection(SQLModel, table=True):
         default="",
         sa_column=sa.Column(sa.Text, nullable=False, server_default=""),
     )
+    entity_type_colors: Optional[dict] = Field(
+        default=None,
+        sa_column=sa.Column("entity_type_colors", postgresql.JSONB, nullable=True),
+    )
+    entity_border_color: Optional[str] = Field(
+        default=None,
+        sa_column=sa.Column(
+            "entity_border_color",
+            sa.String(7),
+            nullable=True,
+            server_default=sa.text("NULL"),
+        ),
+    )
+    event_border_color: Optional[str] = Field(
+        default=None,
+        sa_column=sa.Column(
+            "event_border_color",
+            sa.String(7),
+            nullable=True,
+            server_default=sa.text("NULL"),
+        ),
+    )
     created_at: datetime = Field(
         sa_column=sa.Column(
             sa.DateTime(timezone=True),

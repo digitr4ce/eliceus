@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    annotations,
     collections,
     document_parts,
     documents,
@@ -20,3 +21,4 @@ api_router.include_router(entities.router)
 api_router.include_router(events.router)
 api_router.include_router(links.router)
 api_router.include_router(graph.router)
+api_router.include_router(annotations.router)

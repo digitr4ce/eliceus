@@ -11,6 +11,7 @@ import {
   useCollectionEventsQuery,
   useCollectionsQuery,
   useCreateCollectionMutation,
+  useDocumentAnnotationsQuery,
   useUpdateCollectionMutation,
   useDocumentPartsQuery,
   useDocumentSpansQuery,
@@ -85,6 +86,12 @@ export function Dashboard() {
   const entities = entitiesQuery.data ?? []
   const eventsQuery = useCollectionEventsQuery(selectedCollection?.id ?? null)
   const events = eventsQuery.data ?? []
+  const annotationsQuery = useDocumentAnnotationsQuery(selectedDocument?.id ?? null)
+  const annotations = annotationsQuery.data ?? []
+  // TODO: Add snake_case to camelCase transformations
+  const entityTypeColors = selectedCollection?.entity_type_colors ?? null
+  const entityBorderColor = selectedCollection?.entity_border_color ?? null
+  const eventBorderColor = selectedCollection?.event_border_color ?? null
 
   const selectedDocumentWithParts: DocumentWithParts | null = selectedDocument
     ? { ...selectedDocument, parts: documentPartsMemo }
@@ -144,7 +151,11 @@ export function Dashboard() {
   }
 
   const handleUpdateCollection = (id: number, payload: UpdateCollectionPayload) => {
-    updateCollectionMutation.mutate({ id, payload })
+    updateCollectionMutation.mutate({ id, payload }, {
+      onSuccess: (updated) => {
+        setSelectedCollection(updated)
+      },
+    })
   }
 
   const handleRunExtraction = () => {
@@ -251,6 +262,11 @@ export function Dashboard() {
               isStreaming={isStreaming}
               streamError={streamError}
               streamResults={streamResults}
+              annotations={annotations}
+              entityTypeColors={entityTypeColors}
+              entityBorderColor={entityBorderColor}
+              eventBorderColor={eventBorderColor}
+              entities={entities}
             />
           </Card>
 

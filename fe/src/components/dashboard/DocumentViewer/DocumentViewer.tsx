@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button"
 import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import type { DocumentWithParts } from "@/types"
+import { SpanHighlight } from "@/components/dashboard/SpanHighlight/SpanHighlight"
+import type { Annotation, DocumentWithParts, Entity } from "@/types"
 import { DOCUMENT_VIEWER_TEXT } from "./constants"
 
 type DocumentViewerProps = {
@@ -19,6 +20,12 @@ type DocumentViewerProps = {
   selectionRef: RefObject<HTMLDivElement | null>
   onSelectionChange: () => void
   onDocumentUpdated: (updatedDoc: DocumentWithParts) => void
+  annotations: Annotation[]
+  entityTypeColors: Record<string, string> | null
+  entityBorderColor: string | null
+  eventBorderColor: string | null
+  entities: Entity[]
+  onAnnotationClick?: (annotation: Annotation) => void
 }
 
 export function DocumentViewer({
@@ -28,6 +35,12 @@ export function DocumentViewer({
   selectionRef,
   onSelectionChange,
   onDocumentUpdated,
+  annotations,
+  entityTypeColors,
+  entityBorderColor,
+  eventBorderColor,
+  entities,
+  onAnnotationClick,
 }: DocumentViewerProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState("")
@@ -36,6 +49,10 @@ export function DocumentViewer({
 
   const parts = document?.parts ?? []
   const selectedPart = parts.find((p) => p.id === selectedPartId) ?? parts[0] ?? null
+
+  const partAnnotations = selectedPart
+    ? annotations.filter((a) => a.document_part_id === selectedPart.id)
+    : []
 
   const handleStartEdit = () => {
     if (!document) return
@@ -119,6 +136,8 @@ export function DocumentViewer({
     )
   }
 
+  const textBody = selectedPart?.body || document?.parts?.[0]?.body || DOCUMENT_VIEWER_TEXT.noDocument
+
   return (
     <div className="flex h-full w-full flex-col">
       {document && (
@@ -163,7 +182,19 @@ export function DocumentViewer({
         onTouchEnd={onSelectionChange}
         className="flex-1 min-h-0 w-full select-text overflow-auto whitespace-pre-wrap rounded-lg border bg-white p-4 text-sm leading-relaxed shadow-sm"
       >
-        {selectedPart?.body || document?.parts?.[0]?.body || DOCUMENT_VIEWER_TEXT.noDocument}
+        {partAnnotations.length > 0 && selectedPart ? (
+          <SpanHighlight
+            text={textBody}
+            annotations={partAnnotations}
+            entityTypeColors={entityTypeColors}
+            entityBorderColor={entityBorderColor}
+            eventBorderColor={eventBorderColor}
+            entities={entities}
+            onAnnotationClick={onAnnotationClick}
+          />
+        ) : (
+          textBody
+        )}
       </div>
     </div>
   )

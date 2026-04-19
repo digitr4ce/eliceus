@@ -3,7 +3,7 @@ import { useState, type RefObject } from "react"
 import { DocumentViewer } from "@/components/dashboard/DocumentViewer/DocumentViewer"
 import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel/AIExtractionsPanel"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
-import type { DocumentWithParts, ExtractionResult } from "@/types"
+import type { Annotation, DocumentWithParts, Entity, ExtractionResult } from "@/types"
 import { PanelHeader } from "./PanelHeader"
 
 type AnnotateViewProps = {
@@ -27,6 +27,12 @@ type AnnotateViewProps = {
   isStreaming: boolean
   streamError: string | null
   streamResults: ExtractionResult | null
+  annotations: Annotation[]
+  entityTypeColors: Record<string, string> | null
+  entityBorderColor: string | null
+  eventBorderColor: string | null
+  entities: Entity[]
+  onAnnotationClick?: (annotation: Annotation) => void
 }
 
 export function AnnotateView({
@@ -50,6 +56,12 @@ export function AnnotateView({
   isStreaming,
   streamError,
   streamResults,
+  annotations,
+  entityTypeColors,
+  entityBorderColor,
+  eventBorderColor,
+  entities,
+  onAnnotationClick,
 }: AnnotateViewProps) {
   const [manualOpen, setManualOpen] = useState(true)
   const [aiOpen, setAiOpen] = useState(true)
@@ -67,6 +79,12 @@ export function AnnotateView({
           selectionRef={selectionRef}
           onSelectionChange={onSelectionChange}
           onDocumentUpdated={onDocumentUpdated}
+          annotations={annotations}
+          entityTypeColors={entityTypeColors}
+          entityBorderColor={entityBorderColor}
+          eventBorderColor={eventBorderColor}
+          entities={entities}
+          onAnnotationClick={onAnnotationClick}
         />
       </div>
     </CollapsibleContent>

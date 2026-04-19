@@ -4,6 +4,8 @@ import { API_URL } from "./config"
 import { fetchJson } from "./client"
 import { AppError } from "./errors"
 import type {
+  AliasInfo,
+  Annotation,
   Collection,
   CreateCollectionPayload,
   CreateDocumentPayload,
@@ -65,6 +67,10 @@ export const knowledgeQueryKeys = {
     ["documents", documentId, "spans"] as const,
   documentPartSpansPrefix: (partId: number) =>
     ["document-parts", partId, "spans"] as const,
+  documentAnnotations: (documentId: number) =>
+    ["documents", documentId, "annotations"] as const,
+  partAnnotations: (partId: number) =>
+    ["document-parts", partId, "annotations"] as const,
   graph: ["graph"] as const,
 }
 
@@ -294,6 +300,48 @@ export async function runExtraction(
   return fetchJson<ExtractionResult>(`${API_URL}/collections/${collectionId}/extract`, {
     method: "POST",
     body: JSON.stringify({ document_part_id: documentPartId }),
+  })
+}
+
+export async function listDocumentAnnotations(
+  documentId: number,
+): Promise<Annotation[]> {
+  return fetchJson<Annotation[]>(
+    `${API_URL}/annotations/documents/${documentId}`,
+  )
+}
+
+export async function listPartAnnotations(
+  partId: number,
+): Promise<Annotation[]> {
+  return fetchJson<Annotation[]>(
+    `${API_URL}/annotations/document-parts/${partId}`,
+  )
+}
+
+export async function updateEntity(
+  id: number,
+  payload: { label?: string; type?: string; properties?: Record<string, unknown> },
+): Promise<Entity> {
+  return fetchJson<Entity>(`${API_URL}/entities/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteEntity(id: number): Promise<void> {
+  await fetchJson<void>(`${API_URL}/entities/${id}`, {
+    method: "DELETE",
+  })
+}
+
+export async function updateSpan(
+  id: number,
+  payload: { start_offset?: number; end_offset?: number; text?: string },
+): Promise<Span> {
+  return fetchJson<Span>(`${API_URL}/spans/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
   })
 }
 
@@ -614,6 +662,9 @@ export function useCreateEntityFromSpanMutation() {
     retry: mutationRetry,
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allCollections })
     },
   })
 }
@@ -631,6 +682,9 @@ export function useCreateEventFromSpanMutation() {
     retry: mutationRetry,
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allCollections })
     },
   })
 }
@@ -662,5 +716,182 @@ export function useRunExtractionMutation() {
       }
     },
     retry: mutationRetry,
+  })
+}
+
+export function useDocumentAnnotationsQuery(documentId: number | null) {
+  return useQuery({
+    queryKey:
+      documentId === null
+        ? ["documents", "none", "annotations"]
+        : knowledgeQueryKeys.documentAnnotations(documentId),
+    queryFn: () => {
+      if (documentId === null) return Promise.resolve([] as Annotation[])
+      return listDocumentAnnotations(documentId)
+    },
+    enabled: documentId !== null,
+    retry: queryRetry,
+  })
+}
+
+export function usePartAnnotationsQuery(partId: number | null) {
+  return useQuery({
+    queryKey:
+      partId === null
+        ? ["document-parts", "none", "annotations"]
+        : knowledgeQueryKeys.partAnnotations(partId),
+    queryFn: () => {
+      if (partId === null) return Promise.resolve([] as Annotation[])
+      return listPartAnnotations(partId)
+    },
+    enabled: partId !== null,
+    retry: queryRetry,
+  })
+}
+
+export function useUpdateEntityMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: number; payload: { label?: string; type?: string; properties?: Record<string, unknown> } }) => {
+      try {
+        return await updateEntity(id, payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+    },
+  })
+}
+
+export function useDeleteEntityMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      try {
+        await deleteEntity(id)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+    },
+  })
+}
+
+export function useUpdateSpanMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: number; payload: { start_offset?: number; end_offset?: number; text?: string } }) => {
+      try {
+        return await updateSpan(id, payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+    },
+  })
+}
+
+export async function createEntityAlias(
+  entityId: number,
+  mainEntityId: number,
+): Promise<void> {
+  await fetchJson<void>(`${API_URL}/entities/${entityId}/alias`, {
+    method: "POST",
+    body: JSON.stringify({ main_entity_id: mainEntityId }),
+  })
+}
+
+export async function deleteEntityAlias(entityId: number): Promise<void> {
+  await fetchJson<void>(`${API_URL}/entities/${entityId}/alias`, {
+    method: "DELETE",
+  })
+}
+
+export async function getEntityAliases(entityId: number): Promise<AliasInfo> {
+  return fetchJson<AliasInfo>(`${API_URL}/entities/${entityId}/aliases`)
+}
+
+export function useCreateEntityAliasMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ entityId, mainEntityId }: { entityId: number; mainEntityId: number }) => {
+      try {
+        return await createEntityAlias(entityId, mainEntityId)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSettled: async (_data, _error, variables) => {
+      await queryClient.invalidateQueries({ queryKey: ["entities", variables.entityId, "aliases"] })
+      await queryClient.invalidateQueries({ queryKey: ["entities", variables.mainEntityId, "aliases"] })
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+    },
+  })
+}
+
+export function useDeleteEntityAliasMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (entityId: number) => {
+      try {
+        return await deleteEntityAlias(entityId)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSettled: async (_data, _error, entityId) => {
+      await queryClient.invalidateQueries({ queryKey: ["entities", entityId, "aliases"] })
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+    },
+  })
+}
+
+export function useEntityAliasesQuery(entityId: number | null) {
+  return useQuery({
+    queryKey: entityId === null ? ["entities", "none", "aliases"] : ["entities", entityId, "aliases"],
+    queryFn: () => {
+      if (entityId === null) return Promise.resolve({ main: null, nicknames: [] } as AliasInfo)
+      return getEntityAliases(entityId)
+    },
+    enabled: entityId !== null,
+    retry: queryRetry,
+  })
+}
+
+export async function listEntityEvents(
+  entityId: number,
+  limit = 500,
+  offset = 0,
+): Promise<Event[]> {
+  return fetchJson<Event[]>(
+    `${API_URL}/entities/${entityId}/events?limit=${limit}&offset=${offset}`,
+  )
+}
+
+export function useEntityEventsQuery(entityId: number | null) {
+  return useQuery({
+    queryKey: entityId === null ? ["entities", "none", "events"] : ["entities", entityId, "events"],
+    queryFn: () => {
+      if (entityId === null) return Promise.resolve([] as Event[])
+      return listEntityEvents(entityId)
+    },
+    enabled: entityId !== null,
+    retry: queryRetry,
   })
 }

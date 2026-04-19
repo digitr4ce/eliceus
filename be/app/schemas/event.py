@@ -1,3 +1,7 @@
+from typing import Optional
+
+from pydantic import BaseModel
+
 from app.schemas.common import (
     FromSpanCreate,
     KnowledgeNodeRead,
@@ -7,6 +11,12 @@ from app.schemas.common import (
 
 class EventFromSpanCreate(FromSpanCreate, OptionalKnowledgeNodeCreate):
     pass
+
+
+class EventUpdate(BaseModel):
+    label: Optional[str] = None
+    type: Optional[str] = None
+    properties: Optional[dict] = None
 
 
 class EventRead(KnowledgeNodeRead):

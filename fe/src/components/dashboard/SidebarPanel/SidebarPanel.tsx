@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { Settings, FileText, Layers } from "lucide-react"
+import { Settings, FileText, Layers, Palette } from "lucide-react"
 
 import { AIConfigPanel } from "@/components/dashboard/AIConfigPanel/AIConfigPanel"
+import { UXConfigPanel } from "@/components/dashboard/UXConfigPanel/UXConfigPanel"
 import { PromptConfigPanel } from "@/components/dashboard/PromptConfigPanel/PromptConfigPanel"
 import { EmptyState } from "@/components/ui/empty-state"
 import {
@@ -16,7 +17,7 @@ import { Section } from "./Section"
 import { ItemCard } from "./ItemCard"
 import { Separator } from "@/components/ui/separator"
 
-type SidebarView = "nodes" | "ai-config" | "prompt-config"
+type SidebarView = "nodes" | "ai-config" | "ux-config" | "prompt-config"
 
 type SidebarPanelProps = {
   spans: Span[]
@@ -61,6 +62,12 @@ export function SidebarPanel({
               <span className="flex items-center gap-1.5">
                 <Settings className="h-3 w-3" />
                 AI Config
+              </span>
+            </SelectItem>
+            <SelectItem value="ux-config">
+              <span className="flex items-center gap-1.5">
+                <Palette className="h-3 w-3" />
+                UX Config
               </span>
             </SelectItem>
             <SelectItem value="prompt-config">
@@ -128,6 +135,14 @@ export function SidebarPanel({
             <AIConfigPanel collection={collection} onUpdate={onUpdateCollection} isSaving={isSaving} />
           ) : (
             <EmptyState>Select a collection to configure AI.</EmptyState>
+          )
+        )}
+
+        {view === "ux-config" && (
+          collection ? (
+            <UXConfigPanel key={collection.id} collection={collection} entities={entities} events={events} onUpdate={onUpdateCollection} isSaving={isSaving} />
+          ) : (
+            <EmptyState>Select a collection to configure UX.</EmptyState>
           )
         )}
 
