@@ -227,8 +227,3 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 ## Known Issues / TODOs
 
 - **NEVER delete TODO comments**: TODOs are intentional markers for future work. Always preserve them when editing files.
-
-- Graph AGE queries for collection-scoped entities/events use `BELONGS_TO` edge but `ensure_collection_node` + `BELONGS_TO` edge between Document and Collection nodes isn't fully wired in `ensure_document_node`.
-- No BE tests written yet.
-- No `ENCRYPTION_KEY` set in production Docker config.
-- Alembic autogenerate still generates hash-based IDs (date-based format not automatic).

@@ -25,7 +25,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 async def create_document(payload: DocumentCreate, session: SessionDep) -> Document:
     await get_collection_or_404(session, payload.collection_id)
     document = await knowledge.create_document(
-        session, title=payload.title, body=payload.body, collection_id=payload.collection_id
+        session, title=payload.title, collection_id=payload.collection_id
     )
     return document
 

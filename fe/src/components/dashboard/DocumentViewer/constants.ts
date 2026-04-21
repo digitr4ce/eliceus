@@ -10,4 +10,8 @@ export const DOCUMENT_VIEWER_TEXT = {
   cancel: "Cancel",
   partLabel: (position: number) => `Part ${position + 1}`,
   addPart: "Add Part",
+  editPart: "Edit part",
+  deletePart: "Delete part",
+  deletePartSuccess: "Part deleted",
+  deletePartError: "Failed to delete part",
 } as const

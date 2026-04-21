@@ -7,7 +7,6 @@ from pydantic import BaseModel
 class DocumentCreate(BaseModel):
     title: Optional[str] = None
     collection_id: int
-    body: str
 
 
 class DocumentUpdate(BaseModel):

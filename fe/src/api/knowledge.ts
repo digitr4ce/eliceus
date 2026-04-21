@@ -624,6 +624,7 @@ export function useCreateDocumentPartMutation() {
 }
 
 export function useUpdateDocumentPartMutation() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ partId, payload }: { partId: number; payload: UpdateDocumentPartPayload }) => {
       try {
@@ -633,12 +634,18 @@ export function useUpdateDocumentPartMutation() {
       }
     },
     retry: mutationRetry,
+    onSuccess: async (updatedPart) => {
+      await queryClient.invalidateQueries({
+        queryKey: knowledgeQueryKeys.documentParts(updatedPart.document_id),
+      })
+    },
   })
 }
 
 export function useDeleteDocumentPartMutation() {
+  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (partId: number) => {
+    mutationFn: async ({ partId }: { partId: number; documentId: number }) => {
       try {
         await deleteDocumentPart(partId)
       } catch (error: unknown) {
@@ -646,6 +653,11 @@ export function useDeleteDocumentPartMutation() {
       }
     },
     retry: mutationRetry,
+    onSuccess: async (_data, variables) => {
+      await queryClient.invalidateQueries({
+        queryKey: knowledgeQueryKeys.documentParts(variables.documentId),
+      })
+    },
   })
 }
 

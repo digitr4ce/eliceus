@@ -1,0 +1,17 @@
+export const PART_DIALOG_TEXT = {
+  createTitle: "Add Document Part",
+  createDescription: "Paste or type the text for this part.",
+  editTitle: "Edit Document Part",
+  editDescription: "Update the text for this part.",
+  bodyLabel: "Body",
+  bodyPlaceholder: "Paste or type the text you want to annotate...",
+  create: "Create Part",
+  creating: "Creating...",
+  save: "Save",
+  saving: "Saving...",
+  cancel: "Cancel",
+  createSuccess: "Part created",
+  updateSuccess: "Part updated",
+  createError: "Failed to create part",
+  updateError: "Failed to update part",
+} as const

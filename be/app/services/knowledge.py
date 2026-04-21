@@ -188,7 +188,7 @@ def get_collection_masked_key(collection: Collection) -> str:
 
 
 async def create_document(
-    session: AsyncSession, title: str | None, body: str, collection_id: int
+    session: AsyncSession, title: str | None, collection_id: int
 ) -> Document:
     result = await session.execute(
         select(Document).where(Document.collection_id == collection_id)
@@ -198,10 +198,6 @@ async def create_document(
 
     document = Document(title=title, collection_id=collection_id, position=position)
     session.add(document)
-    await session.flush()
-
-    part = DocumentPart(document_id=document.id, position=0, body=body)
-    session.add(part)
     await session.flush()
 
     await graph.ensure_document_node(session, document.id)
@@ -253,9 +249,14 @@ async def upload_document(
         body = load_file_content(tmp_path, filename)
     finally:
         tmp_path.unlink(missing_ok=True)
-    return await create_document(
-        session, title=title, body=body, collection_id=collection_id
+    document = await create_document(
+        session, title=title, collection_id=collection_id
     )
+    await create_document_part(
+        session, document_id=document.id, body=body, position=0
+    )
+    await session.refresh(document)
+    return document
 
 
 async def create_document_part(

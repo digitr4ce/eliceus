@@ -1,31 +1,39 @@
-import { FolderOpen, Plus, FileText } from "lucide-react"
+import { FolderOpen, Plus, FileText, File } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
-import type { Collection, Document } from "@/types"
+import type { Collection, Document, DocumentPart } from "@/types"
 import { COLLECTION_PANEL_TEXT } from "./constants"
 
 type CollectionPanelProps = {
   collections: Collection[]
   selectedCollectionId: number | null
   selectedDocumentId: number | null
+  selectedPartId: number | null
   documents: Document[]
+  documentParts: DocumentPart[]
   onSelectCollection: (collection: Collection) => void
   onSelectDocument: (doc: Document) => void
+  onSelectPart: (partId: number) => void
   onCreateCollection: () => void
   onUploadDocument: () => void
+  onAddPart: () => void
 }
 
-// TODO: Personally, not a an of the class bloat. Find a way to reduce it.
+// TODO: Personally, not a fan of the class bloat. Find a way to reduce it.
 export function CollectionPanel({
   collections,
   selectedCollectionId,
   selectedDocumentId,
+  selectedPartId,
   documents,
+  documentParts,
   onSelectCollection,
   onSelectDocument,
+  onSelectPart,
   onCreateCollection,
   onUploadDocument,
+  onAddPart,
 }: CollectionPanelProps) {
   return (
     <div className="flex h-full flex-col">
@@ -41,17 +49,15 @@ export function CollectionPanel({
         )}
         {collections.map((coll) => (
           <div key={coll.id}>
-            <button
+            <Button
+              variant="nav"
+              size="nav-lg"
+              data-selected={coll.id === selectedCollectionId}
               onClick={() => onSelectCollection(coll)}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors ${
-                coll.id === selectedCollectionId
-                  ? "border border-primary bg-primary/10 text-primary"
-                  : "border border-transparent hover:bg-accent/50"
-              }`}
             >
-              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <FolderOpen className="h-3.5 w-3.5" />
               <span className="truncate font-medium">{coll.title}</span>
-            </button>
+            </Button>
             {coll.id === selectedCollectionId && (
               <div className="ml-4 mt-1 space-y-1">
                 <div className="flex items-center justify-between mb-1">
@@ -63,22 +69,51 @@ export function CollectionPanel({
                 {documents.length === 0 && (
                   <EmptyState>{COLLECTION_PANEL_TEXT.noDocuments}</EmptyState>
                 )}
-                {documents.map((doc) => (
-                  <button
-                    key={doc.id}
-                    onClick={() => onSelectDocument(doc)}
-                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
-                      doc.id === selectedDocumentId
-                        ? "border border-primary bg-primary/10 text-primary"
-                        : "border border-transparent hover:bg-accent/50"
-                    }`}
-                  >
-                    <FileText className="h-3 w-3 shrink-0 text-muted-foreground" />
-                    <span className="truncate font-medium">
-                      {doc.title || `Document #${doc.id}`}
-                    </span>
-                  </button>
-                ))}
+                {documents.map((doc) => {
+                  const isSelectedDoc = doc.id === selectedDocumentId
+                  const parts = isSelectedDoc ? documentParts : []
+                  return (
+                    <div key={doc.id}>
+                      <Button
+                        variant="nav"
+                        size="nav-md"
+                        data-selected={isSelectedDoc}
+                        onClick={() => onSelectDocument(doc)}
+                      >
+                        <FileText className="h-3 w-3" />
+                        <span className="truncate font-medium">
+                          {doc.title || `Document #${doc.id}`}
+                        </span>
+                      </Button>
+                      {isSelectedDoc && (
+                        <div className="ml-4 mt-1 space-y-1">
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[10px] text-muted-foreground">{COLLECTION_PANEL_TEXT.parts}</span>
+                            <Button variant="ghost" size="icon-xs" onClick={onAddPart}>
+                              <Plus className="h-2.5 w-2.5" />
+                            </Button>
+                          </div>
+                          {parts.length === 0 && (
+                            <EmptyState>{COLLECTION_PANEL_TEXT.noParts}</EmptyState>
+                          )}
+                          {parts.map((part) => (
+                            <Button
+                              variant="nav"
+                              size="nav-sm"
+                              data-selected={part.id === selectedPartId}
+                              onClick={() => onSelectPart(part.id)}
+                            >
+                              <File className="h-2.5 w-2.5" />
+                              <span className="truncate">
+                                {COLLECTION_PANEL_TEXT.partLabel(part.position)}
+                              </span>
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )}
           </div>

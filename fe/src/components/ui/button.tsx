@@ -19,6 +19,7 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
+        nav: "w-full justify-start border-transparent text-muted-foreground hover:bg-accent/50 data-[selected=true]:border-primary data-[selected=true]:bg-primary/10 data-[selected=true]:text-primary [&_svg]:text-muted-foreground data-[selected=true]:[&_svg]:text-primary",
       },
       size: {
         default:
@@ -32,6 +33,9 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
+        "nav-sm": "h-auto gap-2 rounded-md px-2 py-1 text-[10px] font-normal [&_svg:not([class*='size-'])]:size-2.5",
+        "nav-md": "h-auto gap-2 rounded-md px-2 py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3",
+        "nav-lg": "h-auto gap-2 rounded-md px-2 py-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
       },
     },
     defaultVariants: {
@@ -50,6 +54,7 @@ function Button({
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
+    "data-selected"?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
 
@@ -58,6 +63,7 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
+      data-selected={props["data-selected"]}
       className={twMerge(buttonVariants({ variant, size, className }))}
       {...props}
     />

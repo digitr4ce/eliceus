@@ -1,16 +1,16 @@
 import { useState, type RefObject } from "react"
 
-import { Pencil, Save, X, Plus } from "lucide-react"
+import { Pencil, Save, X, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
-import { useUpdateDocumentMutation, useCreateDocumentPartMutation } from "@/api/knowledge"
 import { AppError } from "@/api/errors"
+import { useDeleteDocumentPartMutation, useUpdateDocumentMutation } from "@/api/knowledge"
 import { Button } from "@/components/ui/button"
 import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SpanHighlight } from "@/components/dashboard/SpanHighlight/SpanHighlight"
-import type { Annotation, DocumentWithParts, Entity } from "@/types"
+import type { Annotation, DocumentPart, DocumentWithParts, Entity } from "@/types"
 import { DOCUMENT_VIEWER_TEXT } from "./constants"
 
 type DocumentViewerProps = {
@@ -26,6 +26,8 @@ type DocumentViewerProps = {
   eventBorderColor: string | null
   entities: Entity[]
   onAnnotationClick?: (annotation: Annotation) => void
+  onAddPart: () => void
+  onEditPart: (part: DocumentPart) => void
 }
 
 export function DocumentViewer({
@@ -41,11 +43,13 @@ export function DocumentViewer({
   eventBorderColor,
   entities,
   onAnnotationClick,
+  onAddPart,
+  onEditPart,
 }: DocumentViewerProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState("")
   const updateMutation = useUpdateDocumentMutation()
-  const createPartMutation = useCreateDocumentPartMutation()
+  const deletePartMutation = useDeleteDocumentPartMutation()
 
   const parts = document?.parts ?? []
   const selectedPart = parts.find((p) => p.id === selectedPartId) ?? parts[0] ?? null
@@ -85,16 +89,16 @@ export function DocumentViewer({
     }
   }
 
-  const handleAddPart = async () => {
-    if (!document) return
+  const handleDeletePart = async (part: DocumentPart) => {
     try {
-      await createPartMutation.mutateAsync({
-        documentId: document.id,
-        payload: { body: "" },
+      await deletePartMutation.mutateAsync({
+        partId: part.id,
+        documentId: document!.id,
       })
+      toast.success(DOCUMENT_VIEWER_TEXT.deletePartSuccess)
     } catch (error: unknown) {
       console.error(error)
-      toast.error("Failed to add part", {
+      toast.error(DOCUMENT_VIEWER_TEXT.deletePartError, {
         description: AppError.fromUnknown(error).message,
       })
     }
@@ -154,22 +158,51 @@ export function DocumentViewer({
         </div>
       )}
 
-      {parts.length > 1 && (
+      {document && (
         <div className="mb-2 flex items-center gap-1 border-b pb-2">
-          {parts.map((part) => (
-            <button
-              key={part.id}
-              onClick={() => onSelectPart(part.id)}
-              className={`rounded-md px-2 py-1 text-xs transition-colors ${
-                part.id === (selectedPart?.id ?? null)
-                  ? "bg-primary text-primary-foreground"
-                  : "hover:bg-accent text-muted-foreground"
-              }`}
-            >
-              {DOCUMENT_VIEWER_TEXT.partLabel(part.position)}
-            </button>
-          ))}
-          <Button variant="ghost" size="icon-xs" onClick={handleAddPart}>
+          {parts.map((part) => {
+            const isSelected = part.id === (selectedPart?.id ?? null)
+            return (
+              <div
+                key={part.id}
+                className={`group flex items-center gap-0.5 rounded-md px-2 py-1 text-xs transition-colors ${
+                  isSelected
+                    ? "bg-primary text-primary-foreground"
+                    : "hover:bg-accent text-muted-foreground"
+                }`}
+              >
+                <button
+                  onClick={() => onSelectPart(part.id)}
+                  className="cursor-pointer"
+                >
+                  {DOCUMENT_VIEWER_TEXT.partLabel(part.position)}
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => onEditPart(part)}
+                  className={`ml-0.5 opacity-0 group-hover:opacity-100 ${
+                    isSelected ? "hover:bg-white/20" : ""
+                  }`}
+                  title={DOCUMENT_VIEWER_TEXT.editPart}
+                >
+                  <Pencil className="h-2.5 w-2.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => handleDeletePart(part)}
+                  className={`opacity-0 group-hover:opacity-100 ${
+                    isSelected ? "hover:bg-white/20" : ""
+                  }`}
+                  title={DOCUMENT_VIEWER_TEXT.deletePart}
+                >
+                  <Trash2 className="h-2.5 w-2.5" />
+                </Button>
+              </div>
+            )
+          })}
+          <Button variant="ghost" size="icon-xs" onClick={onAddPart}>
             <Plus className="h-3 w-3" />
           </Button>
         </div>

@@ -4,13 +4,13 @@ import { Columns2, Rows2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { API_URL } from "@/api/config"
-import { AppError } from "@/api/errors"
 import {
   useCollectionDocumentsQuery,
   useCollectionEntitiesQuery,
   useCollectionEventsQuery,
   useCollectionsQuery,
   useCreateCollectionMutation,
+  useCreateDocumentMutation,
   useDocumentAnnotationsQuery,
   useUpdateCollectionMutation,
   useDocumentPartsQuery,
@@ -20,19 +20,17 @@ import {
 import { GraphView } from "@/components/GraphView"
 import { AnnotateView } from "@/components/dashboard/AnnotateView/AnnotateView"
 import { CollectionPanel } from "@/components/dashboard/CollectionPanel/CollectionPanel"
+import { CreateDialog } from "@/components/dashboard/CreateDialog/CreateDialog"
+import { DocumentPartDialog } from "@/components/dashboard/DocumentPartDialog/DocumentPartDialog"
 import { EntityDialog } from "@/components/dashboard/EntityDialog"
 import { EventDialog } from "@/components/dashboard/EventDialog/EventDialog"
 import { LinkDialog } from "@/components/dashboard/LinkDialog/LinkDialog"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { useAIExtraction } from "@/hooks/useAIExtraction"
 import { useExtractionStream } from "@/hooks/useExtractionStream"
 import { useSelection } from "@/hooks/useSelection"
-import type { Collection, Document, DocumentWithParts, UpdateCollectionPayload } from "@/types"
-import { DocumentUploadDialog } from "@/components/dashboard/DocumentUploadDialog/DocumentUploadDialog"
+import type { Collection, Document, DocumentPart, DocumentWithParts, UpdateCollectionPayload } from "@/types"
 import { SelectionMenu } from "@/components/dashboard/SelectionMenu/SelectionMenu"
 import { SidebarPanel } from "@/components/dashboard/SidebarPanel/SidebarPanel"
 
@@ -44,9 +42,10 @@ export function Dashboard() {
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<number | null>(null)
   const [openDialog, setOpenDialog] = useState<DialogType>(null)
-  const [showUploadDialog, setShowUploadDialog] = useState(false)
+  const [showCreateDocumentDialog, setShowCreateDocumentDialog] = useState(false)
   const [showCreateCollectionDialog, setShowCreateCollectionDialog] = useState(false)
-  const [newCollectionTitle, setNewCollectionTitle] = useState("")
+  const [showPartDialog, setShowPartDialog] = useState(false)
+  const [editingPart, setEditingPart] = useState<DocumentPart | null>(null)
   const [layoutMode, setLayoutMode] = useState<"stacked" | "sidebyside">("stacked")
   const [prompt, setPrompt] = useState("")
   const [debugMode, setDebugMode] = useState(false)
@@ -106,6 +105,7 @@ export function Dashboard() {
   }, [selectedDocument, documentPartsMemo, selectedPartId])
 
   const createCollectionMutation = useCreateCollectionMutation()
+  const createDocumentMutation = useCreateDocumentMutation()
   const updateCollectionMutation = useUpdateCollectionMutation()
   const extractionMutation = useRunExtractionMutation()
 
@@ -131,23 +131,19 @@ export function Dashboard() {
     clearSelection()
   }
 
+  const handleAddPart = () => {
+    setEditingPart(null)
+    setShowPartDialog(true)
+  }
+
+  const handleEditPart = (part: DocumentPart) => {
+    setEditingPart(part)
+    setShowPartDialog(true)
+  }
+
   const handleDocumentUpdated = (updatedDoc: DocumentWithParts) => {
     setSelectedDocument(updatedDoc)
     clearSelection()
-  }
-
-  const handleCreateCollection = async () => {
-    if (!newCollectionTitle.trim()) return
-    try {
-      await createCollectionMutation.mutateAsync({ title: newCollectionTitle.trim() })
-      setNewCollectionTitle("")
-      setShowCreateCollectionDialog(false)
-      toast.success("Collection created")
-    } catch (error: unknown) {
-      toast.error("Failed to create collection", {
-        description: AppError.fromUnknown(error).message,
-      })
-    }
   }
 
   const handleUpdateCollection = (id: number, payload: UpdateCollectionPayload) => {
@@ -231,11 +227,15 @@ export function Dashboard() {
               collections={collections}
               selectedCollectionId={selectedCollection?.id ?? null}
               selectedDocumentId={selectedDocument?.id ?? null}
+              selectedPartId={selectedPartId}
               documents={documents}
+              documentParts={documentPartsMemo}
               onSelectCollection={handleSelectCollection}
               onSelectDocument={handleSelectDocument}
+              onSelectPart={setSelectedPartId}
               onCreateCollection={() => setShowCreateCollectionDialog(true)}
-              onUploadDocument={() => setShowUploadDialog(true)}
+              onUploadDocument={() => setShowCreateDocumentDialog(true)}
+              onAddPart={handleAddPart}
             />
           </Card>
 
@@ -267,6 +267,8 @@ export function Dashboard() {
               entityBorderColor={entityBorderColor}
               eventBorderColor={eventBorderColor}
               entities={entities}
+              onAddPart={handleAddPart}
+              onEditPart={handleEditPart}
             />
           </Card>
 
@@ -297,13 +299,36 @@ export function Dashboard() {
         onLink={() => handleDialogOpen("link")}
       />
 
-      <DocumentUploadDialog
-        open={showUploadDialog}
-        onOpenChange={setShowUploadDialog}
-        onDocumentCreated={async () => {
-          await documentsQuery.refetch()
+      <CreateDialog
+        open={showCreateDocumentDialog}
+        onOpenChange={setShowCreateDocumentDialog}
+        title="Create Document"
+        titleLabel="Title (optional)"
+        placeholder="My document"
+        isPending={createDocumentMutation.isPending}
+        onCreate={async (title: string) => {
+          if (!selectedCollection) return
+          await createDocumentMutation.mutateAsync({
+            title: title || null,
+            collection_id: selectedCollection.id,
+          })
         }}
-        collectionId={selectedCollection?.id ?? null}
+        onSuccess={async () => {
+          await documentsQuery.refetch()
+          toast.success("Document created")
+        }}
+      />
+
+      <DocumentPartDialog
+        open={showPartDialog}
+        onOpenChange={setShowPartDialog}
+        documentId={selectedDocument?.id ?? 0}
+        editingPart={editingPart}
+        onPartCreated={async () => {
+          if (selectedDocument) {
+            await documentPartsQuery.refetch()
+          }
+        }}
       />
 
       <EntityDialog
@@ -333,38 +358,20 @@ export function Dashboard() {
         }}
       />
 
-      <Dialog open={showCreateCollectionDialog} onOpenChange={setShowCreateCollectionDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create Collection</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="collection-title">Title</Label>
-              <Input
-                id="collection-title"
-                value={newCollectionTitle}
-                onChange={(e) => setNewCollectionTitle(e.target.value)}
-                placeholder="My collection"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateCollection()
-                }}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreateCollectionDialog(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreateCollection}
-              disabled={!newCollectionTitle.trim() || createCollectionMutation.isPending}
-            >
-              {createCollectionMutation.isPending ? "Creating..." : "Create"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CreateDialog
+        open={showCreateCollectionDialog}
+        onOpenChange={setShowCreateCollectionDialog}
+        title="Create Collection"
+        titleLabel="Title"
+        placeholder="My collection"
+        isPending={createCollectionMutation.isPending}
+        onCreate={async (title: string) => {
+          await createCollectionMutation.mutateAsync({ title })
+        }}
+        onSuccess={() => {
+          toast.success("Collection created")
+        }}
+      />
     </div>
   )
 }

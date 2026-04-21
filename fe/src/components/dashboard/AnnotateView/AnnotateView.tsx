@@ -3,7 +3,7 @@ import { useState, type RefObject } from "react"
 import { DocumentViewer } from "@/components/dashboard/DocumentViewer/DocumentViewer"
 import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel/AIExtractionsPanel"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
-import type { Annotation, DocumentWithParts, Entity, ExtractionResult } from "@/types"
+import type { Annotation, DocumentPart, DocumentWithParts, Entity, ExtractionResult } from "@/types"
 import { PanelHeader } from "./PanelHeader"
 
 type AnnotateViewProps = {
@@ -33,6 +33,8 @@ type AnnotateViewProps = {
   eventBorderColor: string | null
   entities: Entity[]
   onAnnotationClick?: (annotation: Annotation) => void
+  onAddPart: () => void
+  onEditPart: (part: DocumentPart) => void
 }
 
 export function AnnotateView({
@@ -62,6 +64,8 @@ export function AnnotateView({
   eventBorderColor,
   entities,
   onAnnotationClick,
+  onAddPart,
+  onEditPart,
 }: AnnotateViewProps) {
   const [manualOpen, setManualOpen] = useState(true)
   const [aiOpen, setAiOpen] = useState(true)
@@ -85,6 +89,8 @@ export function AnnotateView({
           eventBorderColor={eventBorderColor}
           entities={entities}
           onAnnotationClick={onAnnotationClick}
+          onAddPart={onAddPart}
+          onEditPart={onEditPart}
         />
       </div>
     </CollapsibleContent>

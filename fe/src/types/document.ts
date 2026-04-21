@@ -15,7 +15,6 @@ export type DocumentWithParts = Document & {
 export type CreateDocumentPayload = {
   title?: string | null
   collection_id: number
-  body: string
 }
 
 export type UpdateDocumentPayload = {
