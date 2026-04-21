@@ -12,6 +12,8 @@ export const DOCUMENT_VIEWER_TEXT = {
   addPart: "Add Part",
   editPart: "Edit part",
   deletePart: "Delete part",
+  deletePartConfirm: (partLabel: string) => `Are you sure you want to delete ${partLabel}? This action cannot be undone.`,
+  deleting: "Deleting...",
   deletePartSuccess: "Part deleted",
   deletePartError: "Failed to delete part",
 } as const

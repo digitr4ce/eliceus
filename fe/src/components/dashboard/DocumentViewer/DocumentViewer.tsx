@@ -6,6 +6,14 @@ import { toast } from "sonner"
 import { AppError } from "@/api/errors"
 import { useDeleteDocumentPartMutation, useUpdateDocumentMutation } from "@/api/knowledge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -48,6 +56,7 @@ export function DocumentViewer({
 }: DocumentViewerProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState("")
+  const [partToDelete, setPartToDelete] = useState<DocumentPart | null>(null)
   const updateMutation = useUpdateDocumentMutation()
   const deletePartMutation = useDeleteDocumentPartMutation()
 
@@ -89,13 +98,15 @@ export function DocumentViewer({
     }
   }
 
-  const handleDeletePart = async (part: DocumentPart) => {
+  const handleDeletePart = async () => {
+    if (!partToDelete) return
     try {
       await deletePartMutation.mutateAsync({
-        partId: part.id,
+        partId: partToDelete.id,
         documentId: document!.id,
       })
       toast.success(DOCUMENT_VIEWER_TEXT.deletePartSuccess)
+      setPartToDelete(null)
     } catch (error: unknown) {
       console.error(error)
       toast.error(DOCUMENT_VIEWER_TEXT.deletePartError, {
@@ -191,7 +202,7 @@ export function DocumentViewer({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={() => handleDeletePart(part)}
+                  onClick={() => setPartToDelete(part)}
                   className={`opacity-0 group-hover:opacity-100 ${
                     isSelected ? "hover:bg-white/20" : ""
                   }`}
@@ -229,6 +240,30 @@ export function DocumentViewer({
           textBody
         )}
       </div>
+
+      <Dialog open={!!partToDelete} onOpenChange={(open) => !open && setPartToDelete(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{DOCUMENT_VIEWER_TEXT.deletePart}</DialogTitle>
+            <DialogDescription>
+              {partToDelete && DOCUMENT_VIEWER_TEXT.deletePartConfirm(DOCUMENT_VIEWER_TEXT.partLabel(partToDelete.position))}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setPartToDelete(null)}>
+              {DOCUMENT_VIEWER_TEXT.cancel}
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleDeletePart}
+              disabled={deletePartMutation.isPending}
+            >
+              {deletePartMutation.isPending ? DOCUMENT_VIEWER_TEXT.deleting : DOCUMENT_VIEWER_TEXT.deletePart}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
