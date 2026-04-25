@@ -1,10 +1,10 @@
-import { Loader2, Play, CheckCircle2, Bug } from "lucide-react"
+import { Loader2, Play, CheckCircle2, Bug, Save, AlertCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorBanner } from "@/components/ui/error-banner"
 import { Textarea } from "@/components/ui/textarea"
-import type { ExtractionResult } from "@/types"
+import type { ExtractionResult, ExtractionSaveSummary } from "@/types"
 import { LLMStreamDebugPanel } from "@/components/dashboard/LLMStreamDebugPanel/LLMStreamDebugPanel"
 import { ResultsSection } from "./ResultsSection"
 
@@ -22,6 +22,9 @@ type AIExtractionsPanelProps = {
   isStreaming?: boolean
   streamError?: string | null
   streamResults?: ExtractionResult | null
+  onSave?: () => void
+  isSaving?: boolean
+  saveSummary?: ExtractionSaveSummary | null
 }
 
 export function AIExtractionsPanel({
@@ -38,25 +41,44 @@ export function AIExtractionsPanel({
   isStreaming,
   streamError,
   streamResults,
+  onSave,
+  isSaving,
+  saveSummary,
 }: AIExtractionsPanelProps) {
+  const displayResults = debugMode ? streamResults : results
+  const isRunning = debugMode ? isStreaming : isLoading
+
+  const saveButtonLabel = () => {
+    if (!displayResults) return "Save Results"
+    const parts = [
+      displayResults.entities.length && `${displayResults.entities.length} entities`,
+      displayResults.events.length && `${displayResults.events.length} events`,
+      displayResults.relations.length && `${displayResults.relations.length} relations`,
+    ].filter(Boolean)
+    return parts.length ? `Save ${parts.join(", ")}` : "Save Results"
+  }
+
+  const withoutEntityLabels = new Set(saveSummary?.events_skipped ?? [])
   return (
     <div className="flex h-full flex-col">
-      <div className="flex-1 flex flex-col min-h-0">
-        <Textarea
-          ref={textareaRef}
-          value={prompt}
-          onChange={(e) => onPromptChange(e.target.value)}
-          placeholder="Compose your extraction prompt...
+      {/* TODO: Extract the divs around here */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 pt-0 space-y-3">
+          <Textarea
+            ref={textareaRef}
+            value={prompt}
+            onChange={(e) => onPromptChange(e.target.value)}
+            placeholder="Compose your extraction prompt...
 
 Available tokens:
 {{entity_types}} - Insert configured entity types
 {{event_types}} - Insert configured event types
 {{instructions}} - Insert custom instructions
 {{document}} - Insert document text"
-           className="h-full w-full resize-none font-mono text-xs focus-visible:ring-0 "
-        />
+             className="w-full resize-none font-mono text-xs focus-visible:ring-0 min-h-[200px]"
+          />
 
-        <div className="mt-2 flex items-center justify-between">
+          <div className="flex items-center justify-between">
           <Button
             variant="outline"
             size="sm"
@@ -66,24 +88,65 @@ Available tokens:
             {debugMode ? "Debug On" : "Debug Off"}
           </Button>
 
-          <Button
-            size="sm"
-            onClick={onRun}
-            disabled={isLoading || !prompt.trim()}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                Running...
-              </>
-            ) : (
-              <>
-                <Play className="mr-1 h-3 w-3" />
-                Run Extraction
-              </>
+          <div className="flex gap-2">
+            {displayResults && onSave && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onSave}
+                disabled={isSaving || isRunning}
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="mr-1 h-3 w-3" />
+                    {saveButtonLabel()}
+                  </>
+                )}
+              </Button>
             )}
-          </Button>
+
+            <Button
+              size="sm"
+              onClick={onRun}
+              disabled={isRunning || !prompt.trim()}
+            >
+              {isRunning ? (
+                <>
+                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                  Running...
+                </>
+              ) : (
+                <>
+                  <Play className="mr-1 h-3 w-3" />
+                  Run Extraction
+                </>
+              )}
+            </Button>
+          </div>
         </div>
+
+        {saveSummary && (
+          <div className="mt-3 rounded-md border bg-muted/50 p-2.5 text-xs space-y-1">
+            <div className="flex items-center gap-1.5 font-medium text-green-600">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Saved to database
+            </div>
+            <div className="text-muted-foreground">
+              {saveSummary.entities_created} entities, {saveSummary.events_created} events, {saveSummary.relations_created} relations
+            </div>
+            {saveSummary.events_skipped.length > 0 && (
+              <div className="flex items-start gap-1.5 text-amber-600">
+                <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                <span>{saveSummary.events_skipped.length} event{saveSummary.events_skipped.length > 1 ? "s" : ""} saved without entity overlap: {saveSummary.events_skipped.join(", ")}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {error && <ErrorBanner message={error} className="mt-3" />}
 
@@ -130,14 +193,21 @@ Available tokens:
               {results.events.length === 0 ? (
                 <EmptyState>No events extracted.</EmptyState>
               ) : (
-                results.events.map((event, i) => (
-                  <div key={i} className="rounded-md border bg-card p-2 text-xs">
-                    <div className="font-medium">{event.label}</div>
-                    <div className="mt-0.5 text-muted-foreground">
-                      {event.type} [{event.start_offset}-{event.end_offset}]
+                results.events.map((event, i) => {
+                  const withoutEntity = withoutEntityLabels.has(event.label)
+                  return (
+                    <div key={i} className={`rounded-md border p-2 text-xs ${withoutEntity ? "border-amber-300 bg-amber-50/50" : "bg-card"}`}>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium">{event.label}</span>
+                        {withoutEntity && <AlertCircle className="h-3 w-3 text-amber-500" />}
+                      </div>
+                      <div className="mt-0.5 text-muted-foreground">
+                        {event.type} [{event.start_offset}-{event.end_offset}]
+                        {withoutEntity && " — saved without entity overlap"}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  )
+                })
               )}
             </ResultsSection>
 
@@ -160,6 +230,7 @@ Available tokens:
             </ResultsSection>
           </div>
         )}
+        </div>
       </div>
     </div>
   )

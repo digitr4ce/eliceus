@@ -1,14 +1,15 @@
-import type { Annotation } from "@/types"
+import type { Annotation, SidebarNavigationHandler } from "@/types"
 import { Badge } from "@/components/ui/badge"
-import { X } from "lucide-react"
+import { X, ArrowLeft } from "lucide-react"
 
 type EventHoverPanelProps = {
   annotation: Annotation
   color: string
   onClose: () => void
+  onShowInSidebar: SidebarNavigationHandler
 }
 
-export function EventHoverPanel({ annotation, color, onClose }: EventHoverPanelProps) {
+export function EventHoverPanel({ annotation, color, onClose, onShowInSidebar }: EventHoverPanelProps) {
   const node = annotation.event
   if (!node) return null
 
@@ -43,6 +44,23 @@ export function EventHoverPanel({ annotation, color, onClose }: EventHoverPanelP
         <span className="text-muted-foreground/70">
           [{annotation.start_offset}&ndash;{annotation.end_offset}]
         </span>
+      </div>
+
+      <div className="flex gap-1 pt-1 border-t">
+        <button
+          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+          onClick={() => onShowInSidebar("span", annotation.span_id)}
+        >
+          <ArrowLeft className="h-2.5 w-2.5" />
+          show in spans
+        </button>
+        <button
+          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+          onClick={() => onShowInSidebar("event", annotation.event!.id)}
+        >
+          <ArrowLeft className="h-2.5 w-2.5" />
+          show in events
+        </button>
       </div>
     </div>
   )

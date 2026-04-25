@@ -18,7 +18,9 @@ import type {
   Entity,
   Event,
   ExtractionResult,
+  ExtractionSaveSummary,
   GraphExport,
+  Link,
   LinkCreate,
   Span,
   UpdateCollectionPayload,
@@ -61,6 +63,8 @@ export const knowledgeQueryKeys = {
     ["collections", collectionId, "entities"] as const,
   collectionEvents: (collectionId: number) =>
     ["collections", collectionId, "events"] as const,
+  collectionRelations: (collectionId: number) =>
+    ["collections", collectionId, "relations"] as const,
   documentParts: (documentId: number) =>
     ["documents", documentId, "parts"] as const,
   documentSpansPrefix: (documentId: number) =>
@@ -289,8 +293,41 @@ export async function createLink(payload: LinkCreate): Promise<void> {
   })
 }
 
-export async function getGraph(): Promise<GraphExport> {
-  return fetchJson<GraphExport>(`${API_URL}/graph`)
+export async function listCollectionRelations(
+  collectionId: number,
+  limit = 500,
+  offset = 0,
+): Promise<Link[]> {
+  return fetchJson<Link[]>(
+    `${API_URL}/links/collections/${collectionId}?limit=${limit}&offset=${offset}`,
+  )
+}
+
+export async function deleteLink(
+  from_type: string,
+  from_id: number,
+  to_type: string,
+  to_id: number,
+  relation: string,
+): Promise<void> {
+  const params = new URLSearchParams({
+    from_type,
+    from_id: String(from_id),
+    to_type,
+    to_id: String(to_id),
+    relation,
+  })
+  return fetchJson<void>(`${API_URL}/links?${params.toString()}`, {
+    method: "DELETE",
+  })
+}
+
+export async function getGraph(params?: { collection_id?: number; document_id?: number }): Promise<GraphExport> {
+  const qs = new URLSearchParams()
+  if (params?.collection_id) qs.set("collection_id", String(params.collection_id))
+  if (params?.document_id) qs.set("document_id", String(params.document_id))
+  const url = qs.size ? `${API_URL}/graph?${qs.toString()}` : `${API_URL}/graph`
+  return fetchJson<GraphExport>(url)
 }
 
 export async function runExtraction(
@@ -502,12 +539,20 @@ export function useDocumentSpansQuery(
   })
 }
 
-export function useGraphQuery() {
+export function useGraphQuery(filters?: { collection_id?: number | null; document_id?: number | null }) {
+  const queryKey = filters?.document_id != null
+    ? ["graph", "document", filters.document_id]
+    : filters?.collection_id != null
+      ? ["graph", "collection", filters.collection_id]
+      : knowledgeQueryKeys.graph
   return useQuery({
-    queryKey: knowledgeQueryKeys.graph,
+    queryKey,
     queryFn: async () => {
       try {
-        return await getGraph()
+        return await getGraph({
+          collection_id: filters?.collection_id ?? undefined,
+          document_id: filters?.document_id ?? undefined,
+        })
       } catch (error: unknown) {
         throw toAppError(error)
       }
@@ -718,6 +763,38 @@ export function useCreateLinkMutation() {
   })
 }
 
+export function useCollectionRelationsQuery(collectionId: number | null) {
+  return useQuery({
+    queryKey:
+      collectionId === null
+        ? ["collections", "none", "relations"]
+        : knowledgeQueryKeys.collectionRelations(collectionId),
+    queryFn: () => {
+      if (collectionId === null) return Promise.resolve([] as Link[])
+      return listCollectionRelations(collectionId)
+    },
+    enabled: collectionId !== null,
+    retry: queryRetry,
+  })
+}
+
+export function useDeleteLinkMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (params: { from_type: string; from_id: number; to_type: string; to_id: number; relation: string }) => {
+      try {
+        return await deleteLink(params.from_type, params.from_id, params.to_type, params.to_id, params.relation)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+    },
+  })
+}
+
 export function useRunExtractionMutation() {
   return useMutation({
     mutationFn: async ({ collectionId, documentPartId }: { collectionId: number; documentPartId: number }) => {
@@ -728,6 +805,47 @@ export function useRunExtractionMutation() {
       }
     },
     retry: mutationRetry,
+  })
+}
+
+export async function saveExtraction(
+  collectionId: number,
+  payload: {
+    document_part_id: number
+    entities: Array<{ label: string; type: string; start_offset: number; end_offset: number }>
+    events: Array<{ label: string; type: string; start_offset: number; end_offset: number }>
+    relations: Array<{ source: string; target: string; relation: string }>
+  },
+): Promise<ExtractionSaveSummary> {
+  return fetchJson(`${API_URL}/collections/${collectionId}/extract/save`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })
+}
+
+export function useSaveExtractionMutation(collectionId: number | null) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (payload: Omit<Parameters<typeof saveExtraction>[1], 'document_part_id'> & { document_part_id: number }) => {
+      if (!collectionId) throw new Error("No collection selected")
+      try {
+        return await saveExtraction(collectionId, payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      if (collectionId) {
+        await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionEntities(collectionId) })
+        await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionEvents(collectionId) })
+        await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionRelations(collectionId) })
+      }
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allCollections })
+    },
   })
 }
 

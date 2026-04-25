@@ -3,7 +3,7 @@ import { useState, type RefObject } from "react"
 import { DocumentViewer } from "@/components/dashboard/DocumentViewer/DocumentViewer"
 import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel/AIExtractionsPanel"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
-import type { Annotation, DocumentPart, DocumentWithParts, Entity, ExtractionResult } from "@/types"
+import type { Annotation, DocumentPart, DocumentWithParts, Entity, ExtractionResult, ExtractionSaveSummary, SidebarNavigationHandler } from "@/types"
 import { PanelHeader } from "./PanelHeader"
 
 type AnnotateViewProps = {
@@ -20,6 +20,9 @@ type AnnotateViewProps = {
   results: ExtractionResult | null
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
   onRunExtraction: () => void
+  onSaveExtraction?: () => void
+  isSavingExtraction?: boolean
+  saveSummary?: ExtractionSaveSummary | null
   layoutMode: "stacked" | "sidebyside"
   debugMode: boolean
   onDebugToggle: (enabled: boolean) => void
@@ -35,6 +38,8 @@ type AnnotateViewProps = {
   onAnnotationClick?: (annotation: Annotation) => void
   onAddPart: () => void
   onEditPart: (part: DocumentPart) => void
+  highlightedSpanId: number | null
+  onShowInSidebar: SidebarNavigationHandler
 }
 
 export function AnnotateView({
@@ -51,6 +56,9 @@ export function AnnotateView({
   results,
   textareaRef,
   onRunExtraction,
+  onSaveExtraction,
+  isSavingExtraction,
+  saveSummary,
   layoutMode,
   debugMode,
   onDebugToggle,
@@ -66,6 +74,8 @@ export function AnnotateView({
   onAnnotationClick,
   onAddPart,
   onEditPart,
+  highlightedSpanId,
+  onShowInSidebar,
 }: AnnotateViewProps) {
   const [manualOpen, setManualOpen] = useState(true)
   const [aiOpen, setAiOpen] = useState(true)
@@ -91,6 +101,8 @@ export function AnnotateView({
           onAnnotationClick={onAnnotationClick}
           onAddPart={onAddPart}
           onEditPart={onEditPart}
+          highlightedSpanId={highlightedSpanId}
+          onShowInSidebar={onShowInSidebar}
         />
       </div>
     </CollapsibleContent>
@@ -107,6 +119,9 @@ export function AnnotateView({
           results={results}
           textareaRef={textareaRef}
           onRun={onRunExtraction}
+          onSave={onSaveExtraction}
+          isSaving={isSavingExtraction}
+          saveSummary={saveSummary}
           debugMode={debugMode}
           onDebugToggle={onDebugToggle}
           streamText={streamText}

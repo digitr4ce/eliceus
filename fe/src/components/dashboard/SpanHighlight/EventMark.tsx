@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import type { Annotation } from "@/types"
+import type { Annotation, SidebarNavigationHandler } from "@/types"
 import { EVENT_BG_OPACITY } from "./constants"
 import {
   Popover,
@@ -15,9 +15,10 @@ type EventMarkProps = {
   color: string
   borderColor: string | null
   onClick?: (annotation: Annotation) => void
+  onShowInSidebar: SidebarNavigationHandler
 }
 
-export function EventMark({ content, annotation, color, borderColor, onClick }: EventMarkProps) {
+export function EventMark({ content, annotation, color, borderColor, onClick, onShowInSidebar }: EventMarkProps) {
   const [open, setOpen] = useState(false)
 
   const bgColor = `${color}${Math.round(EVENT_BG_OPACITY * 255).toString(16).padStart(2, "0")}`
@@ -27,6 +28,7 @@ export function EventMark({ content, annotation, color, borderColor, onClick }: 
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <span
+          data-span-id={annotation.span_id}
           className="rounded-sm px-0.5 cursor-pointer transition-colors hover:brightness-110"
           style={{ backgroundColor: bgColor, border: `2px dashed ${border}` }}
           onClick={(e) => {
@@ -43,7 +45,7 @@ export function EventMark({ content, annotation, color, borderColor, onClick }: 
         align="start"
         sideOffset={6}
       >
-        <EventHoverPanel annotation={annotation} color={color} onClose={() => setOpen(false)} />
+        <EventHoverPanel annotation={annotation} color={color} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
       </PopoverContent>
     </Popover>
   )

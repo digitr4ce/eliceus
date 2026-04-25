@@ -1,3 +1,6 @@
+export const SIDEBAR_ITEM_TYPES = ["span", "entity", "event"] as const
+export type SidebarItemType = (typeof SIDEBAR_ITEM_TYPES)[number]
+
 export type ISODateTime = string
 
 export type Timestamped = {
@@ -32,3 +35,5 @@ export type KnowledgeNode = {
 
 export type CreateKnowledgeNodeFromSpanPayload = FromSpanSelection &
   OptionalKnowledgeNodeAttributes
+
+export type SidebarNavigationHandler = (itemType: SidebarItemType, itemId: number) => void

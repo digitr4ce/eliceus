@@ -4,14 +4,15 @@ from pydantic import BaseModel
 class NodeModel(BaseModel):
     id: int
     label: str
-    properties: dict[str, Any]
+    text: str | None = None
+    properties: dict[str, Any] = {}
 
 class EdgeModel(BaseModel):
     id: int
     label: str
     start_id: int
     end_id: int
-    properties: dict[str, Any]
+    properties: dict[str, Any] = {}
 
 class GraphExportModel(BaseModel):
     nodes: list[NodeModel]

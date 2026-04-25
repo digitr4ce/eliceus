@@ -3,6 +3,8 @@ interface ItemCardProps {
   label: string
   subtitle?: string
   offsets?: string
+  onClick?: () => void
+  dataItemId?: string
 }
 
 export function ItemCard({
@@ -10,9 +12,23 @@ export function ItemCard({
   label,
   subtitle,
   offsets,
+  onClick,
+  dataItemId,
 }: ItemCardProps) {
   return (
-    <div className="rounded-md border bg-card p-2.5 text-xs shadow-sm">
+    <div
+      data-item-id={dataItemId}
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          onClick?.()
+        }
+      }}
+      className="cursor-pointer rounded-md border bg-card p-2.5 text-xs shadow-sm transition-colors hover:bg-accent/50"
+    >
       <div className="font-medium">
         #{id} {label}
         {offsets && (

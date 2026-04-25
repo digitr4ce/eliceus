@@ -1,7 +1,7 @@
-import { X } from "lucide-react"
+import { X, ArrowLeft } from "lucide-react"
 import { toast } from "sonner"
 
-import type { Annotation, Entity } from "@/types"
+import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
 import {
   useCreateEntityAliasMutation,
   useDeleteEntityAliasMutation,
@@ -16,9 +16,10 @@ type EntityHoverPanelProps = {
   color: string
   entities: Entity[]
   onClose: () => void
+  onShowInSidebar: SidebarNavigationHandler
 }
 
-export function EntityHoverPanel({ annotation, color, entities, onClose }: EntityHoverPanelProps) {
+export function EntityHoverPanel({ annotation, color, entities, onClose, onShowInSidebar }: EntityHoverPanelProps) {
   const node = annotation.entity ?? annotation.event
   const createAliasMutation = useCreateEntityAliasMutation()
   const deleteAliasMutation = useDeleteEntityAliasMutation()
@@ -87,6 +88,25 @@ export function EntityHoverPanel({ annotation, color, entities, onClose }: Entit
           {annotation.event.type && ` (${annotation.event.type})`}
         </div>
       )}
+
+      <div className="flex gap-1 pt-1 border-t">
+        <button
+          className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+          onClick={() => onShowInSidebar("span", annotation.span_id)}
+        >
+          <ArrowLeft className="h-2.5 w-2.5" />
+          show in spans
+        </button>
+        {isEntity && (
+          <button
+            className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+            onClick={() => onShowInSidebar("entity", entityId)}
+          >
+            <ArrowLeft className="h-2.5 w-2.5" />
+            show in entities
+          </button>
+        )}
+      </div>
     </div>
   )
 }

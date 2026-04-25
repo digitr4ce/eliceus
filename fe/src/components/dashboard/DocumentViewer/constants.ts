@@ -17,3 +17,10 @@ export const DOCUMENT_VIEWER_TEXT = {
   deletePartSuccess: "Part deleted",
   deletePartError: "Failed to delete part",
 } as const
+
+export const SIDEBAR_NAVIGATION_TEXT = {
+  switchPartTitle: "Switch document part?",
+  switchPartDescription: (partLabel: string) => `This item is in ${partLabel}. Would you like to switch to it?`,
+  switch: "Switch",
+  autoSwitchLabel: "automatically switch to the correct part when navigating",
+} as const

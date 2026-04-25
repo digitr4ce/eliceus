@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import type { Annotation, Entity } from "@/types"
+import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
 import {
   Popover,
   PopoverContent,
@@ -16,9 +16,10 @@ type EntityMarkProps = {
   borderColor: string | null
   entities: Entity[]
   onClick?: (annotation: Annotation) => void
+  onShowInSidebar: SidebarNavigationHandler
 }
 
-export function EntityMark({ content, annotation, color, borderColor, entities, onClick }: EntityMarkProps) {
+export function EntityMark({ content, annotation, color, borderColor, entities, onClick, onShowInSidebar }: EntityMarkProps) {
   const [open, setOpen] = useState(false)
 
   const bgColor = `${color}${Math.round(ENTITY_BG_OPACITY * 255).toString(16).padStart(2, "0")}`
@@ -28,6 +29,7 @@ export function EntityMark({ content, annotation, color, borderColor, entities, 
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <span
+          data-span-id={annotation.span_id}
           className="rounded-sm px-0.5 cursor-pointer transition-colors hover:brightness-110"
           style={{ backgroundColor: bgColor, border: `2px solid ${border}` }}
           onClick={(e) => {
@@ -49,6 +51,7 @@ export function EntityMark({ content, annotation, color, borderColor, entities, 
           color={color}
           entities={entities}
           onClose={() => setOpen(false)}
+          onShowInSidebar={onShowInSidebar}
         />
       </PopoverContent>
     </Popover>

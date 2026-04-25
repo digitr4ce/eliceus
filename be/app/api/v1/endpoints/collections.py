@@ -17,6 +17,8 @@ from app.schemas import (
     ExtractionRequest,
     ExtractionResponse,
     ExtractionStreamEvent,
+    SaveExtractionRequest,
+    SaveExtractionResponse,
 )
 from app.services import knowledge
 from sqlalchemy import select
@@ -217,3 +219,24 @@ async def stream_extraction(
         session, collection, payload.document_part_id
     ):
         yield event
+
+
+@router.post("/{collection_id}/extract/save", response_model=SaveExtractionResponse)
+async def save_extraction_results(
+    collection_id: int, payload: SaveExtractionRequest, session: SessionDep
+) -> SaveExtractionResponse:
+    collection = await get_collection_or_404(session, collection_id)
+    try:
+        result = await knowledge.save_extraction_results(
+            session,
+            collection,
+            payload.document_part_id,
+            {
+                "entities": [ent.model_dump() for ent in payload.entities],
+                "events": [ev.model_dump() for ev in payload.events],
+                "relations": [r.model_dump() for r in payload.relations],
+            },
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return SaveExtractionResponse(**result)

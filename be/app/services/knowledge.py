@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_value, encrypt_value, mask_key
 from app.models import Collection, Document, DocumentPart, Entity, Event, Span
-from app.repositories import document_parts, graph, spans
+from app.repositories import document_parts, documents, graph, spans
 from app.schemas.ai import ExtractionSchema, ExtractionStreamEvent
 from app.services.ai.provider_factory import get_chat_model
 from app.api.deps import get_collection_for_document_part_or_404
@@ -24,7 +24,6 @@ from app.api.deps import get_collection_for_document_part_or_404
 
 _RELATION_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
-# TODO: Asking an LLM to give the spans is quite humorous. But it works for a POC. Will need changing to a multi-step system.
 DEFAULT_PROMPT_TEMPLATE = """You are a knowledge graph extraction assistant. Analyze the document below and extract entities, events, and their relationships.
 
 ## Entity Types to Extract
@@ -43,10 +42,10 @@ DEFAULT_PROMPT_TEMPLATE = """You are a knowledge graph extraction assistant. Ana
 Return a JSON object with this exact structure:
 {
   "entities": [
-    {"label": "extracted text", "type": "entity type", "start_offset": 0, "end_offset": 5}
+    {"label": "exact text from document", "type": "entity type"}
   ],
   "events": [
-    {"label": "extracted text", "type": "event type", "start_offset": 10, "end_offset": 15}
+    {"label": "exact text from document", "type": "event type"}
   ],
   "relations": [
     {"source": "entity or event label", "target": "entity or event label", "relation": "relation type"}
@@ -54,13 +53,10 @@ Return a JSON object with this exact structure:
 }
 
 Rules:
-- start_offset and end_offset are character positions in the document text (0-indexed, meaning the first character is at position 0)
-- To calculate offsets: count characters from the beginning of the document
-- start_offset is the position of the first character of the extracted text
-- end_offset is the position AFTER the last character of the extracted text (so end_offset = start_offset + length of text)
-- Example: In the text "Hello world", the word "Hello" has start_offset=0 and end_offset=5
+- The "label" field must be the EXACT text as it appears in the document — do not modify, summarize, or paraphrase
 - Only extract types listed above
-- Be precise with text boundaries
+- Relations should reference entity/event labels you have extracted
+- Use only relation types that are uppercase with underscores (e.g., LOCATED_IN, PART_OF, CAUSED_BY)
 - If no items found for a category, return an empty array"""
 
 
@@ -151,7 +147,7 @@ async def create_collection(
     )
     session.add(collection)
     await session.flush()
-    await graph.ensure_collection_node(session, collection.id)
+    await graph.ensure_collection_node(session, collection.id, title=collection.title)
     await session.commit()
     await session.refresh(collection)
     return collection
@@ -200,7 +196,7 @@ async def create_document(
     session.add(document)
     await session.flush()
 
-    await graph.ensure_document_node(session, document.id)
+    await graph.ensure_document_node(session, document.id, title=document.title)
     await session.commit()
     await session.refresh(document)
     return document
@@ -343,10 +339,11 @@ async def create_entity_from_span(
     document_id = part.document_id if part else None
 
     if document_id:
-        await graph.ensure_document_node(session, document_id)
+        doc = await documents.get_document(session, document_id)
+        await graph.ensure_document_node(session, document_id, title=doc.title if doc else None)
         collection = await _get_collection_for_document_part(session, document_part_id)
         await _ensure_type_on_collection(session, collection, type, "entity_types")
-    await graph.ensure_entity_node(session, entity.id)
+    await graph.ensure_entity_node(session, entity.id, label=entity.label, type=entity.type)
     await graph.create_mentions_edge(
         session,
         document_id=document_id or 0,
@@ -360,7 +357,6 @@ async def create_entity_from_span(
     await session.refresh(entity)
     return entity
 
-# TODO: Rework this function
 async def create_event_from_span(
     session: AsyncSession,
     document_part_id: int,
@@ -369,8 +365,9 @@ async def create_event_from_span(
     text: str,
     label: str | None,
     type: str | None,
-    properties: dict | None,
-    embedding: list[float] | None,
+    properties: dict | None = None,
+    embedding: list[float] | None = None,
+    require_entity_overlap: bool = True,
 ) -> Event:
     span = await _create_span_record(
         session,
@@ -380,19 +377,18 @@ async def create_event_from_span(
         text=text,
     )
 
-    span_matches = await spans.list_spans_in_range(
-        session, document_part_id, start_offset, end_offset
-    )
-
     part = await document_parts.get_document_part(session, document_part_id)
     document_id = part.document_id if part else None
 
-    entity_ids = []
+    entity_ids: list[int] = []
     if document_id:
+        span_matches = await spans.list_spans_in_range(
+            session, document_part_id, start_offset, end_offset
+        )
         entity_ids = await graph.get_entity_ids_for_spans(
             session, document_id, [match.id for match in span_matches]
         )
-    if not entity_ids:
+    if require_entity_overlap and not entity_ids:
         raise ValueError("Event requires at least one entity within the selection.")
 
     event = Event(
@@ -409,10 +405,11 @@ async def create_event_from_span(
     await session.flush()
 
     if document_id:
-        await graph.ensure_document_node(session, document_id)
+        doc = await documents.get_document(session, document_id)
+        await graph.ensure_document_node(session, document_id, title=doc.title if doc else None)
         collection = await _get_collection_for_document_part(session, document_part_id)
         await _ensure_type_on_collection(session, collection, type, "event_types")
-    await graph.ensure_event_node(session, event.id)
+    await graph.ensure_event_node(session, event.id, label=event.label, type=event.type)
     await graph.create_event_has_span_edge(
         session,
         event_id=event.id,
@@ -432,6 +429,117 @@ async def create_event_from_span(
     return event
 
 
+async def save_extraction_results(
+    session: AsyncSession,
+    collection: Collection,
+    document_part_id: int,
+    extraction: dict,
+) -> dict:
+    part = await document_parts.get_document_part(session, document_part_id)
+    if not part:
+        raise ValueError("Document part not found")
+
+    body = part.body or ""
+    entities_with_offsets = _compute_offsets(body, extraction.get("entities", []))
+    events_with_offsets = _compute_offsets(body, extraction.get("events", []))
+
+    entities_created = 0
+    events_created = 0
+    events_without_entities: list[str] = []
+    relations_created = 0
+
+    entity_label_to_id: dict[str, int] = {}
+    event_label_to_id: dict[str, int] = {}
+
+    for e in entities_with_offsets:
+        try:
+            entity = await create_entity_from_span(
+                session=session,
+                document_part_id=document_part_id,
+                start_offset=e["start_offset"],
+                end_offset=e["end_offset"],
+                text=e["label"],
+                label=e["label"],
+                type=e["type"],
+                properties=None,
+                embedding=None,
+            )
+            entity_label_to_id[e["label"]] = entity.id
+            entities_created += 1
+        except Exception:
+            continue
+
+    for ev in events_with_offsets:
+        try:
+            event = await create_event_from_span(
+                session=session,
+                document_part_id=document_part_id,
+                start_offset=ev["start_offset"],
+                end_offset=ev["end_offset"],
+                text=ev["label"],
+                label=ev["label"],
+                type=ev["type"],
+                properties=None,
+                embedding=None,
+                require_entity_overlap=False,
+            )
+            event_label_to_id[ev["label"]] = event.id
+            events_created += 1
+            if not _has_entity_overlap(
+                session, document_part_id, ev["start_offset"], ev["end_offset"],
+            ):
+                events_without_entities.append(ev["label"])
+        except Exception:
+            continue
+
+    for r in extraction.get("relations", []):
+        source_id = entity_label_to_id.get(r["source"]) or event_label_to_id.get(r["source"])
+        target_id = entity_label_to_id.get(r["target"]) or event_label_to_id.get(r["target"])
+        if source_id is None or target_id is None:
+            continue
+        try:
+            from_type = "entity" if r["source"] in entity_label_to_id else "event"
+            to_type = "entity" if r["target"] in entity_label_to_id else "event"
+            relation_name = r["relation"].upper().replace(" ", "_")
+            await create_link(
+                session=session,
+                from_type=from_type,
+                from_id=source_id,
+                to_type=to_type,
+                to_id=target_id,
+                relation=relation_name,
+            )
+            relations_created += 1
+        except Exception:
+            continue
+
+    return {
+        "entities_created": entities_created,
+        "events_created": events_created,
+        "events_skipped": events_without_entities,
+        "relations_created": relations_created,
+    }
+
+
+async def _has_entity_overlap(
+    session: AsyncSession,
+    document_part_id: int,
+    start_offset: int,
+    end_offset: int,
+) -> bool:
+    """Check if any entity spans exist within the given offset range."""
+    part = await document_parts.get_document_part(session, document_part_id)
+    if not part:
+        return False
+    span_matches = await spans.list_spans_in_range(
+        session, document_part_id, start_offset, end_offset
+    )
+    entity_ids = await graph.get_entity_ids_for_spans(
+        session, part.document_id, [match.id for match in span_matches]
+    )
+    return bool(entity_ids)
+
+
 async def create_link(
     session: AsyncSession,
     from_type: str,
@@ -448,13 +556,40 @@ async def create_link(
         "event": "Event",
         "document": "Document",
     }
-    from_label = type_map.get(from_type.lower())
-    to_label = type_map.get(to_type.lower())
-    if not from_label or not to_label:
+    try:
+        from_label = type_map[from_type.lower()]
+        to_label = type_map[to_type.lower()]
+    except KeyError:
         raise ValueError("Invalid node type.")
 
     await graph.create_relation(session, from_label, from_id, to_label, to_id, relation)
     await session.commit()
+
+# TODO: This is flawed and WILL NOT result in good offsets
+def _compute_offsets(
+    body: str,
+    raw_items: list[dict],
+) -> list[dict]:
+    """Find each item's label text in the document body and compute start/end offsets."""
+    results = []
+    search_start = 0
+    for item in raw_items:
+        text = item.get("label", "")
+        idx = body.find(text, search_start)
+        if idx == -1:
+            idx = body.find(text)
+        if idx == -1:
+            continue
+        start = idx
+        end = idx + len(text)
+        results.append({
+            "label": text,
+            "type": item.get("type", ""),
+            "start_offset": start,
+            "end_offset": end,
+        })
+        search_start = end
+    return results
 
 
 async def run_extraction(
@@ -481,25 +616,13 @@ async def run_extraction(
     structured_model = model.with_structured_output(ExtractionSchema)
     result = await structured_model.ainvoke(messages)
 
+    body = part.body or ""
+    entity_results = _compute_offsets(body, [e.model_dump() for e in result.entities])
+    event_results = _compute_offsets(body, [e.model_dump() for e in result.events])
+
     return {
-        "entities": [
-            {
-                "label": e.label,
-                "type": e.type,
-                "start_offset": e.start_offset,
-                "end_offset": e.end_offset,
-            }
-            for e in result.entities
-        ],
-        "events": [
-            {
-                "label": e.label,
-                "type": e.type,
-                "start_offset": e.start_offset,
-                "end_offset": e.end_offset,
-            }
-            for e in result.events
-        ],
+        "entities": entity_results,
+        "events": event_results,
         "relations": [
             {
                 "source": r.source,
@@ -530,6 +653,8 @@ async def run_extraction_stream(
     messages = _build_extraction_messages(
         collection, part.body or "No document provided."
     )
+
+    body = part.body or ""
 
     model = get_chat_model(
         provider=collection.provider,
@@ -569,8 +694,8 @@ async def run_extraction_stream(
             return
 
     result_data = {
-        "entities": parsed.get("entities", []),
-        "events": parsed.get("events", []),
+        "entities": _compute_offsets(body, parsed.get("entities", [])),
+        "events": _compute_offsets(body, parsed.get("events", [])),
         "relations": parsed.get("relations", []),
     }
     yield ExtractionStreamEvent(type="result", data=json.dumps(result_data))

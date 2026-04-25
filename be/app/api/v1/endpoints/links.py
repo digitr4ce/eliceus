@@ -1,8 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
+from app.api.deps import get_collection_or_404
 from app.db.db import SessionDep
-from app.schemas import LinkCreate
+from app.repositories import graph
+from app.schemas import LinkCreate, LinkRead
 from app.services import knowledge
+
 
 router = APIRouter(prefix="/links", tags=["links"])
 
@@ -20,3 +23,38 @@ async def create_link(payload: LinkCreate, session: SessionDep) -> None:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/collections/{collection_id}", response_model=list[LinkRead])
+async def list_collection_relations(
+    collection_id: int,
+    session: SessionDep,
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+) -> list[LinkRead]:
+    await get_collection_or_404(session, collection_id)
+    relations = await graph.fetch_relations_for_collection(session, collection_id)
+    # TODO: This looks kinda weird? LinkRead for collections
+    return [LinkRead(**r) for r in relations[offset:offset + limit]]
+
+
+@router.delete("", status_code=204)
+async def delete_link(
+    from_type: str,
+    from_id: int,
+    to_type: str,
+    to_id: int,
+    relation: str,
+    session: SessionDep,
+) -> None:
+    type_map = {
+        "entity": "Entity",
+        "event": "Event",
+        "document": "Document",
+    }
+    try:
+        from_label = type_map[from_type.lower()]
+        to_label = type_map[to_type.lower()]
+    except KeyError:
+        raise HTTPException(status_code=400, detail="Invalid node type.")
+    await graph.delete_relation(session, from_label, from_id, to_label, to_id, relation)

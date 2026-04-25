@@ -18,7 +18,7 @@ import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SpanHighlight } from "@/components/dashboard/SpanHighlight/SpanHighlight"
-import type { Annotation, DocumentPart, DocumentWithParts, Entity } from "@/types"
+import type { Annotation, DocumentPart, DocumentWithParts, Entity, SidebarNavigationHandler } from "@/types"
 import { DOCUMENT_VIEWER_TEXT } from "./constants"
 
 type DocumentViewerProps = {
@@ -36,6 +36,8 @@ type DocumentViewerProps = {
   onAnnotationClick?: (annotation: Annotation) => void
   onAddPart: () => void
   onEditPart: (part: DocumentPart) => void
+  highlightedSpanId: number | null
+  onShowInSidebar: SidebarNavigationHandler
 }
 
 export function DocumentViewer({
@@ -53,6 +55,8 @@ export function DocumentViewer({
   onAnnotationClick,
   onAddPart,
   onEditPart,
+  highlightedSpanId,
+  onShowInSidebar,
 }: DocumentViewerProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState("")
@@ -235,6 +239,8 @@ export function DocumentViewer({
             eventBorderColor={eventBorderColor}
             entities={entities}
             onAnnotationClick={onAnnotationClick}
+            highlightedSpanId={highlightedSpanId}
+            onShowInSidebar={onShowInSidebar}
           />
         ) : (
           textBody

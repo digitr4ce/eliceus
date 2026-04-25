@@ -11,6 +11,8 @@ export type {
   OptionalKnowledgeNodeAttributes,
   KnowledgeNode,
   CreateKnowledgeNodeFromSpanPayload,
+  SidebarNavigationHandler,
+  SidebarItemType,
 } from "./common"
 export type {
   Collection,
@@ -30,9 +32,9 @@ export type {
   UpdateDocumentPartPayload,
 } from "./document_part"
 export type { Span } from "./span"
-export type { LinkCreate } from "./link"
-export type { GraphNode, GraphEdge, GraphExport } from "./graph"
-export type { ExtractionResult } from "./ai"
+export type { LinkCreate, Link } from "./link"
+export type { GraphNode, GraphEdge, GraphExport, GraphNodeData } from "./graph"
+export type { ExtractionResult, ExtractionSaveSummary } from "./ai"
 export type { Annotation, AnnotationNode, AliasInfo } from "./annotation"
 
 export type Entity = KnowledgeNode

@@ -17,3 +17,10 @@ export type ExtractionResult = {
     relation: string
   }>
 }
+
+export type ExtractionSaveSummary = {
+  entities_created: number
+  events_created: number
+  events_skipped: string[]
+  relations_created: number
+}

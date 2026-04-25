@@ -8,14 +8,17 @@ import {
   useCollectionDocumentsQuery,
   useCollectionEntitiesQuery,
   useCollectionEventsQuery,
+  useCollectionRelationsQuery,
   useCollectionsQuery,
   useCreateCollectionMutation,
   useCreateDocumentMutation,
+  useDeleteLinkMutation,
   useDocumentAnnotationsQuery,
   useUpdateCollectionMutation,
   useDocumentPartsQuery,
   useDocumentSpansQuery,
   useRunExtractionMutation,
+  useSaveExtractionMutation,
 } from "@/api/knowledge"
 import { GraphView } from "@/components/GraphView"
 import { AnnotateView } from "@/components/dashboard/AnnotateView/AnnotateView"
@@ -27,12 +30,22 @@ import { EventDialog } from "@/components/dashboard/EventDialog/EventDialog"
 import { LinkDialog } from "@/components/dashboard/LinkDialog/LinkDialog"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { useAIExtraction } from "@/hooks/useAIExtraction"
 import { useExtractionStream } from "@/hooks/useExtractionStream"
 import { useSelection } from "@/hooks/useSelection"
-import type { Collection, Document, DocumentPart, DocumentWithParts, UpdateCollectionPayload } from "@/types"
+import type { Annotation, Collection, Document, DocumentPart, DocumentWithParts, ExtractionSaveSummary, Link, UpdateCollectionPayload } from "@/types"
 import { SelectionMenu } from "@/components/dashboard/SelectionMenu/SelectionMenu"
 import { SidebarPanel } from "@/components/dashboard/SidebarPanel/SidebarPanel"
+import { DOCUMENT_VIEWER_TEXT, SIDEBAR_NAVIGATION_TEXT } from "@/components/dashboard/DocumentViewer/constants"
+import { DEFAULT_EXTRACTION_PROMPT } from "@/lib/constants"
 
 type DialogType = "entity" | "event" | "link" | null
 
@@ -47,8 +60,19 @@ export function Dashboard() {
   const [showPartDialog, setShowPartDialog] = useState(false)
   const [editingPart, setEditingPart] = useState<DocumentPart | null>(null)
   const [layoutMode, setLayoutMode] = useState<"stacked" | "sidebyside">("stacked")
-  const [prompt, setPrompt] = useState("")
+  const [prompt, setPrompt] = useState(DEFAULT_EXTRACTION_PROMPT)
   const [debugMode, setDebugMode] = useState(false)
+  const [highlightedSpanId, setHighlightedSpanId] = useState<number | null>(null)
+  const [autoSwitchParts, setAutoSwitchParts] = useState(() => {
+    try {
+      // TODO: Should this be a BE config? Possibly so. Think about it.
+      return localStorage.getItem("eliceus:autoSwitchParts") === "true"
+    } catch {
+      return false
+    }
+  })
+  const [partSwitchDialog, setPartSwitchDialog] = useState<{ targetPartId: number; targetPartLabel: string; targetSpanId: number } | null>(null)
+  const [highlightedListItem, setHighlightedListItem] = useState<{ itemType: "span" | "entity" | "event"; itemId: number } | null>(null)
 
   const {
     selectionRef,
@@ -85,6 +109,8 @@ export function Dashboard() {
   const entities = entitiesQuery.data ?? []
   const eventsQuery = useCollectionEventsQuery(selectedCollection?.id ?? null)
   const events = eventsQuery.data ?? []
+  const linksQuery = useCollectionRelationsQuery(selectedCollection?.id ?? null)
+  const links = linksQuery.data ?? []
   const annotationsQuery = useDocumentAnnotationsQuery(selectedDocument?.id ?? null)
   const annotations = annotationsQuery.data ?? []
   // TODO: Add snake_case to camelCase transformations
@@ -108,6 +134,9 @@ export function Dashboard() {
   const createDocumentMutation = useCreateDocumentMutation()
   const updateCollectionMutation = useUpdateCollectionMutation()
   const extractionMutation = useRunExtractionMutation()
+  const saveExtractionMutation = useSaveExtractionMutation(selectedCollection?.id ?? null)
+  const deleteLinkMutation = useDeleteLinkMutation()
+  const [saveSummary, setSaveSummary] = useState<ExtractionSaveSummary | null>(null)
 
   const handleDialogOpen = (type: DialogType) => {
     setOpenDialog(type)
@@ -122,12 +151,14 @@ export function Dashboard() {
     setSelectedCollection(collection)
     setSelectedDocument(null)
     setSelectedPartId(null)
+    setHighlightedSpanId(null)
     clearSelection()
   }
 
   const handleSelectDocument = async (doc: Document) => {
     setSelectedDocument(doc)
     setSelectedPartId(null)
+    setHighlightedSpanId(null)
     clearSelection()
   }
 
@@ -156,6 +187,7 @@ export function Dashboard() {
 
   const handleRunExtraction = () => {
     if (!selectedCollection || !selectedPartId) return
+    setSaveSummary(null)
     if (debugMode) {
       runStream(selectedCollection.id, selectedPartId)
     } else {
@@ -167,8 +199,101 @@ export function Dashboard() {
     }
   }
 
+  const handleSaveExtraction = () => {
+    const resultsToSave = debugMode ? streamResults : extractionResults
+    if (!resultsToSave || !selectedPartId) return
+    saveExtractionMutation.mutate(
+      {
+        document_part_id: selectedPartId,
+        entities: resultsToSave.entities,
+        events: resultsToSave.events,
+        relations: resultsToSave.relations,
+      },
+      {
+        onSuccess: (result) => {
+          setSaveSummary(result)
+          const parts: string[] = []
+          if (result.entities_created) parts.push(`${result.entities_created} entities`)
+          if (result.events_created) parts.push(`${result.events_created} events`)
+          if (result.relations_created) parts.push(`${result.relations_created} relations`)
+          const msg = parts.length ? `Saved: ${parts.join(", ")}` : "Nothing saved"
+          if (result.events_skipped.length) {
+            toast.warning(`${msg}. ${result.events_skipped.length} event(s) saved without entity overlap`)
+          } else {
+            toast.success(msg)
+          }
+        },
+        onError: () => {
+          toast.error("Failed to save extraction results")
+        },
+      },
+    )
+  }
+
   const handleInsertToken = (token: string) => {
     setPrompt((prev) => prev + token)
+  }
+
+  const handleNavigateToItem = (itemType: "span" | "entity" | "event", itemId: number) => {
+    let targetAnn: Annotation | null = null
+    if (itemType === "span") {
+      targetAnn = annotations.find((a) => a.span_id === itemId) ?? null
+    } else if (itemType === "entity") {
+      targetAnn = annotations.find((a) => a.entity?.id === itemId) ?? null
+    } else {
+      targetAnn = annotations.find((a) => a.event?.id === itemId) ?? null
+    }
+    if (!targetAnn) return
+    const targetPart = documentPartsMemo.find((p) => p.id === targetAnn.document_part_id)
+    if (!targetPart) return
+    if (targetAnn.document_part_id === selectedPartId) {
+      setHighlightedSpanId(targetAnn.span_id)
+      return
+    }
+    if (autoSwitchParts) {
+      setSelectedPartId(targetAnn.document_part_id)
+      setHighlightedSpanId(targetAnn.span_id)
+      return
+    }
+    setPartSwitchDialog({ targetPartId: targetAnn.document_part_id, targetPartLabel: `Part ${targetPart.position + 1}`, targetSpanId: targetAnn.span_id })
+  }
+
+  const handleConfirmPartSwitch = () => {
+    if (!partSwitchDialog) return
+    setSelectedPartId(partSwitchDialog.targetPartId)
+    setHighlightedSpanId(partSwitchDialog.targetSpanId)
+    setPartSwitchDialog(null)
+  }
+
+  const handleAutoSwitchToggle = () => {
+    setAutoSwitchParts((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem("eliceus:autoSwitchParts", String(next))
+      } catch {
+        // TODO: Umm... NO? Do not ignore storage errors.
+        // ignore storage errors
+      }
+      return next
+    })
+  }
+
+  const handleShowInSidebar = (itemType: "span" | "entity" | "event", itemId: number) => {
+    setHighlightedListItem({ itemType, itemId })
+  }
+
+  const handleDeleteLink = (link: Link) => {
+    deleteLinkMutation.mutate({
+      from_type: link.from_type,
+      from_id: link.from_id,
+      to_type: link.to_type,
+      to_id: link.to_id,
+      relation: link.relation,
+    }, {
+      onSuccess: () => {
+        toast.success("Relation deleted")
+      },
+    })
   }
 
   return (
@@ -255,6 +380,9 @@ export function Dashboard() {
               results={debugMode ? streamResults : extractionResults}
               textareaRef={textareaRef}
               onRunExtraction={handleRunExtraction}
+              onSaveExtraction={handleSaveExtraction}
+              isSavingExtraction={saveExtractionMutation.isPending}
+              saveSummary={saveSummary}
               layoutMode={layoutMode}
               debugMode={debugMode}
               onDebugToggle={setDebugMode}
@@ -269,6 +397,8 @@ export function Dashboard() {
               entities={entities}
               onAddPart={handleAddPart}
               onEditPart={handleEditPart}
+              highlightedSpanId={highlightedSpanId}
+              onShowInSidebar={handleShowInSidebar}
             />
           </Card>
 
@@ -277,10 +407,18 @@ export function Dashboard() {
               spans={spans}
               entities={entities}
               events={events}
+              links={links}
               collection={selectedCollection}
+              selectedPartId={selectedPartId}
+              annotations={annotations}
               onUpdateCollection={handleUpdateCollection}
               onInsertToken={handleInsertToken}
+              onNavigateToItem={handleNavigateToItem}
+              autoSwitchParts={autoSwitchParts}
+              onAutoSwitchPartsChange={handleAutoSwitchToggle}
+              highlightedListItem={highlightedListItem}
               isSaving={updateCollectionMutation.isPending}
+              onDeleteLink={handleDeleteLink}
             />
           </Card>
         </div>
@@ -288,7 +426,10 @@ export function Dashboard() {
 
       {activeTab === "graph" && (
         <div className="flex min-h-0 flex-1">
-          <GraphView />
+          <GraphView
+            selectedCollection={selectedCollection}
+            selectedDocument={selectedDocument}
+          />
         </div>
       )}
 
@@ -372,6 +513,25 @@ export function Dashboard() {
           toast.success("Collection created")
         }}
       />
+
+      <Dialog open={!!partSwitchDialog} onOpenChange={(open) => !open && setPartSwitchDialog(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{SIDEBAR_NAVIGATION_TEXT.switchPartTitle}</DialogTitle>
+            <DialogDescription>
+              {partSwitchDialog && SIDEBAR_NAVIGATION_TEXT.switchPartDescription(partSwitchDialog.targetPartLabel)}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setPartSwitchDialog(null)}>
+              {DOCUMENT_VIEWER_TEXT.cancel}
+            </Button>
+            <Button size="sm" onClick={handleConfirmPartSwitch}>
+              {SIDEBAR_NAVIGATION_TEXT.switch}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

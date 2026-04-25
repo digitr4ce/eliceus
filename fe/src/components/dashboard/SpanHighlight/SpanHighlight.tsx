@@ -1,6 +1,6 @@
-import { memo, useMemo } from "react"
+import { useEffect, memo, useMemo } from "react"
 
-import type { Annotation, Entity } from "@/types"
+import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
 import { resolveSegments } from "./utils"
 import { EntityMark } from "./EntityMark"
 import { EventMark } from "./EventMark"
@@ -14,6 +14,8 @@ type SpanHighlightProps = {
   eventBorderColor: string | null
   entities: Entity[]
   onAnnotationClick?: (annotation: Annotation) => void
+  highlightedSpanId: number | null
+  onShowInSidebar: SidebarNavigationHandler
 }
 
 export const SpanHighlight = memo(function SpanHighlight({
@@ -24,6 +26,8 @@ export const SpanHighlight = memo(function SpanHighlight({
   eventBorderColor,
   entities,
   onAnnotationClick,
+  highlightedSpanId,
+  onShowInSidebar,
 }: SpanHighlightProps) {
   const entitiesMap = useMemo(() => {
     const map = new Map<number, Entity>()
@@ -35,6 +39,19 @@ export const SpanHighlight = memo(function SpanHighlight({
     () => resolveSegments(text, annotations, entityTypeColors, entitiesMap),
     [text, annotations, entityTypeColors, entitiesMap],
   )
+
+  useEffect(() => {
+    if (highlightedSpanId == null) return
+    const el = document.querySelector(`[data-span-id="${highlightedSpanId}"]`)
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" })
+      el.classList.add("animate-pulse", "ring-2", "ring-amber-400", "ring-offset-1")
+      const timer = setTimeout(() => {
+        el.classList.remove("animate-pulse", "ring-2", "ring-amber-400", "ring-offset-1")
+      }, 2000)
+      return () => clearTimeout(timer)
+    }
+  }, [highlightedSpanId])
 
   return (
     <>
@@ -53,6 +70,7 @@ export const SpanHighlight = memo(function SpanHighlight({
               borderColor={entityBorderColor}
               entities={entities}
               onClick={onAnnotationClick}
+              onShowInSidebar={onShowInSidebar}
             />
           )
         }
@@ -65,6 +83,7 @@ export const SpanHighlight = memo(function SpanHighlight({
               color={seg.color}
               borderColor={eventBorderColor}
               onClick={onAnnotationClick}
+              onShowInSidebar={onShowInSidebar}
             />
           )
         }
@@ -79,6 +98,7 @@ export const SpanHighlight = memo(function SpanHighlight({
               eventBorderColor={eventBorderColor}
               entities={entities}
               onClick={onAnnotationClick}
+              onShowInSidebar={onShowInSidebar}
             />
           )
         }

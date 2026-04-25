@@ -135,15 +135,16 @@ Root `.env` (copy from `env.example`):
 | Method | Route | Description |
 |---|---|---|
 | `POST` | `/links` | Create link (edge) between nodes (204) |
+| `DELETE` | `/links` | Delete link by type/id/relation (204) |
 
 ### Graph (`/graph`)
 | Method | Route | Description |
 |---|---|---|
-| `GET` | `/graph` | Full graph export |
+| `GET` | `/graph` | Full graph export (optional `?collection_id=X&document_id=Y` for filtering) |
 
 ## AI Providers (Backend)
 
-Multi-provider LLM support via factory pattern (`services/ai/__init__.py`). Each provider extends `BaseLLMProvider` (`services/ai/base.py`):
+Multi-provider LLM support via factory pattern (`services/ai/__init__.py`). Each provider extends `BaseLLMProvider` (`services/ai/base.py`). Extraction uses LangChain (`langchain_community`, `langchain_core`) for document loading and chat model orchestration:
 
 <!-- TODO: Use langchain for all of these instead of defining separate code for what was already solved. -->
 | Provider | Module | Notes |
@@ -164,11 +165,12 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 <!-- TODO: Get rid of backward compatibility. -->
 - **Field components**: Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field.tsx` for form field layout. The older `FormField`/`FormGrid` from `form-field.tsx` remain for backward compatibility.
 - Main screen lives in `fe/src/pages/Dashboard.tsx`.
-- Graph visualization uses `@xyflow/react` with dagre auto-layout (`components/graphLayout.ts`).
+- **GraphView** (`components/GraphView.tsx`): React Flow visualization with collection/document filtering (via query params on `/graph` endpoint), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Filter controls are toggled via a Filter button and include Select dropdowns for collection and document. A "Clear" button resets filters. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. **KNOWN ISSUE**: Graph visualization is broken — full and filtered views show incorrect cross-collection connections. See TODO.md.
+- **GraphDetailPanel** (`components/dashboard/GraphDetailPanel/`): Right-side slide-out panel showing node type badge (Document/Entity/Event with color-coded icons), display text, type badge (for entities/events), properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete). Uses `SectionHeader`, `Badge`, `Separator`, and `Button` components. Node type config lives in `constants.ts`.
 - Text selection handled by custom `useSelection` hook (`hooks/useSelection.ts`).
 - AI extraction handled by `useAIExtraction` hook (`hooks/useAIExtraction.ts`) — calls backend extraction endpoint.
 - AI extraction streaming handled by `useExtractionStream` hook (`hooks/useExtractionStream.ts`) — SSE streaming with LLM debug panel.
-- **SpanHighlight** (`components/dashboard/SpanHighlight/`): Renders document text with colored `<mark>` elements for entity/event annotations. Uses `resolveSegments()` sweep-line algorithm in `utils.ts` to split text into segments (handles nested/overlapping spans with identical start offsets). Overlapping spans use gradient blending with a `Layers` icon badge and popover with clickable pill buttons to switch between annotations. Color logic in `lib/colors.ts` and `SpanHighlight/constants.ts`.
+- **SpanHighlight** (`components/dashboard/SpanHighlight/`): Renders document text with colored `<mark>` elements for entity/event annotations. Uses `resolveSegments()` sweep-line algorithm in `utils.ts` to split text into segments (handles nested/overlapping spans with identical start offsets). Overlapping spans use gradient blending with a `Layers` icon badge and popover with clickable pill buttons to switch between annotations. Color logic in `lib/colors.ts` and `SpanHighlight/constants.ts`. All span components accept `SidebarNavigationHandler` callback for sidebar navigation.
 - **EntityMark**: Colored `<mark>` with click-to-open Popover (not hover) showing entity label, type (colored badge), span text and offsets, alias/coreference info, and inline edit forms for entity label/type and span offsets. Nickname entities show "Refers to: **MainEntity**" with unlink button. Main entities show "Aliases: She, her" list. "Make alias of…" entity picker creates ALIAS_OF edges. Popover has explicit `X` close button.
 - **EventMark**: Dashed underline `<mark>` with click-to-open Popover showing event label, type, span text and offsets. Popover has explicit `X` close button.
 - **UXConfigPanel** (`components/dashboard/UXConfigPanel/UXConfigPanel.tsx`): Dedicated panel for entity and event type color configuration (moved out of `AIConfigPanel`). Computes missing colors on mount using `generateColorForType()` (deterministic hash from curated 25-color palette in `lib/colors.ts`). Priority: existing custom → hardcoded default → auto-generated. Colors are auto-saved immediately via `onUpdate`. Reset button falls back to auto-generated or default color. Uses `key={collection.id}` pattern for clean re-mount on collection change. Derives types from both `collection.entity_types`/`event_types` AND actual entity/event types in the database (via `entities` and `events` props), so manually created types like "Meeting" always appear.
@@ -204,8 +206,8 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 
 - Layered architecture: endpoints → services → repositories → models
 - SQLModel for relational data, Apache AGE (Cypher) for graph data
-- Dependency injection helpers in `api/deps.py`: `get_collection_or_404`, `get_document_or_404`, `get_document_part_or_404`
-- Business logic lives in `services/knowledge.py`
+- Dependency injection helpers in `api/deps.py`: `get_collection_or_404`, `get_document_or_404`, `get_document_part_or_404`, `get_entity_or_404`, `get_event_or_404`, `get_span_or_404`, `get_collection_for_document_part_or_404`
+- Business logic lives in `services/knowledge.py`. `create_event_from_span` accepts `require_entity_overlap: bool = True` to skip the entity overlap check (used by AI extraction). Return from `save_extraction_results` uses `events_skipped` key for events created without entity overlap.
 - Graph operations in `repositories/graph.py` use AGE Cypher queries (collection-scoped)
 - Entity/Event CRUD in `repositories/entities.py` and `repositories/events.py`
 - Span annotations fetched via `repositories/spans.py` — `list_annotations_for_document()` and `list_annotations_for_document_part()` join spans with entities/events
@@ -217,6 +219,7 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - Async SQLAlchemy can't lazy-load relationships — use `selectinload()` (e.g., `selectinload(Document.parts)`) when fetching documents with parts.
 - API key encryption uses Fernet (`core/crypto.py`): `encrypt_api_key()`, `decrypt_api_key()`, `mask_api_key()`.
 - `ENCRYPTION_KEY` env var is required — configured in Docker Compose and `env.example`.
+- **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` accept and persist these. `fetch_filtered_graph` uses relational DB (via spans → document_parts → documents) for scoping nodes, then filters AGE edges to only those connecting in-scope nodes. AGE internal int64 IDs are remapped to relational IDs in the response. **KNOWN ISSUE**: Graph filtering and visualization are broken — cross-collection connections appear incorrectly. `fetch_filtered_graph` uses relational DB for scoping but AGE edge IDs don't reliably map to relational IDs. See TODO.md.
 
 ## Migrations
 

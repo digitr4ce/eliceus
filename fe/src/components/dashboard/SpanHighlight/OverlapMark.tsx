@@ -2,7 +2,7 @@ import { useState } from "react"
 
 import { Layers } from "lucide-react"
 
-import type { Annotation, Entity } from "@/types"
+import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
 import {
   Popover,
   PopoverContent,
@@ -21,9 +21,10 @@ type OverlapMarkProps = {
   eventBorderColor: string | null
   entities: Entity[]
   onClick?: (annotation: Annotation) => void
+  onShowInSidebar: SidebarNavigationHandler
 }
 
-export function OverlapMark({ content, annotations, colors, entityBorderColor, eventBorderColor, entities }: OverlapMarkProps) {
+export function OverlapMark({ content, annotations, colors, entityBorderColor, eventBorderColor, entities, onShowInSidebar }: OverlapMarkProps) {
   const [open, setOpen] = useState(false)
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
 
@@ -49,6 +50,7 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <span
+          data-span-id={annotations[0]?.span_id}
           className="rounded-sm px-0.5 cursor-pointer relative transition-colors hover:brightness-110"
           style={{
             background: `linear-gradient(135deg, ${colors.map((c, i) => `${c}${i === 0 ? "60" : "35"}`).join(", ")})`,
@@ -106,12 +108,14 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
                 color={activeColor}
                 entities={entities}
                 onClose={() => setOpen(false)}
+                onShowInSidebar={onShowInSidebar}
               />
             ) : active.event ? (
               <EventHoverPanel
                 annotation={active}
                 color={activeColor}
                 onClose={() => setOpen(false)}
+                onShowInSidebar={onShowInSidebar}
               />
             ) : null}
           </div>

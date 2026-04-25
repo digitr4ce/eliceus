@@ -105,7 +105,10 @@ eliceus/
 │   │   │   │       ├── ItemCard.tsx
 │   │   │   │       ├── Section.tsx
 │   │   │   │       └── SidebarPanel.tsx    # Select dropdown for view switching
-│   │   │   └── GraphView.tsx    # React Flow visualization
+│   │   │   │   ├── GraphDetailPanel/
+│   │   │   │   │   ├── GraphDetailPanel.tsx  # Right-side slide-out panel for graph node details
+│   │   │   │   │   └── constants.ts          # NODE_TYPE_CONFIG
+│   │   │   └── GraphView.tsx    # React Flow visualization with filtering, node click/fade, detail panel
 │   │   ├── lib/
 │   │   │   ├── colors.ts        # getEntityTypeColor(), getEventTypeColor(), generateColorForType(), resolveTypeColor(), curated COLOR_PALETTE (25 colors)
 │   │   │   └── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
@@ -115,13 +118,13 @@ eliceus/
 │   │   │   └── useSelection.ts     # Text selection hook
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
 │   │   ├── types/
-│   │   │   ├── ai.ts            # ExtractionResult
+│   │   │   ├── ai.ts            # ExtractionResult, ExtractionSaveSummary
 │   │   │   ├── annotation.ts     # Annotation, AnnotationNode, AliasInfo (span+entity/event + alias metadata)
 │   │   │   ├── collection.ts    # Collection, AIProvider, Create/UpdateCollectionPayload (includes entity_type_colors)
-│   │   │   ├── common.ts        # FromSpanSelection (document_part_id)
+│   │   │   ├── common.ts        # FromSpanSelection, SIDEBAR_ITEM_TYPES, SidebarItemType, SidebarNavigationHandler
 │   │   │   ├── document.ts     # Document, DocumentWithParts
 │   │   │   ├── document_part.ts # DocumentPart, Create/UpdateDocumentPartPayload
-│   │   │   ├── graph.ts
+│   │   │   ├── graph.ts         # GraphNode, GraphEdge, GraphExport, GraphNodeData
 │   │   │   ├── index.ts         # Barrel export
 │   │   │   ├── link.ts
 │   │   │   └── span.ts
@@ -131,7 +134,7 @@ eliceus/
 │   ├── app/
 │   │   ├── main.py              # FastAPI app entry + lifespan
 │   │   ├── api/
-│   │   │   ├── deps.py          # Dependency injection (get_collection_or_404, get_document_or_404, get_document_part_or_404)
+│   │   │   ├── deps.py          # Dependency injection (get_collection_or_404, get_document_or_404, get_document_part_or_404, get_entity_or_404, get_event_or_404, get_span_or_404, get_collection_for_document_part_or_404)
 │   │   │   └── v1/
 │   │   │       ├── api.py       # Router assembly
 │   │   │   └── endpoints/
@@ -171,7 +174,7 @@ eliceus/
 │   │   │   ├── collection.py   # CollectionCreate/Update/Read (includes entity_type_colors)
 │   │   │   ├── document_part.py # DocumentPartCreate/Update/Read
 │   │   │   ├── document.py     # DocumentReadWithParts
-│   │   │   ├── ai.py           # ExtractionRequest/Response
+│   │   │   ├── ai.py           # ExtractionRequest/Response, SaveExtractionRequest/Response (events_skipped)
 │   │   │   ├── span.py         # SpanCreate, SpanRead, SpanUpdate
 │   │   │   ├── entity.py       # EntityFromSpanCreate, EntityRead, EntityUpdate
 │   │   │   ├── event.py        # EventFromSpanCreate, EventRead, EventUpdate
@@ -211,6 +214,9 @@ eliceus/
 - **Color auto-assignment**: `UXConfigPanel` computes missing colors on mount using `generateColorForType()` (deterministic hash from curated 25-color palette in `lib/colors.ts`). Priority: existing custom → hardcoded default → auto-generated. Colors are auto-saved immediately via `onUpdate`. The `key={collection.id}` pattern forces clean re-mount on collection change. Types are derived from both `collection.entity_types`/`event_types` AND actual entity/event types in the database, so manually created types like "Meeting" always appear.
 - **Auto-type registration**: Creating or updating an entity/event automatically adds its type to the collection's `entity_types`/`event_types` arrays (backend: `knowledge._ensure_type_on_collection`). This keeps the collection's type lists in sync with actual usage.
 - **Annotations API**: `GET /annotations/documents/{id}` and `/annotations/document-parts/{id}` return span data joined with their associated entity/event via `entity_id`/`event_id` FKs on the Span model. The FE fetches these via `useDocumentAnnotationsQuery` and passes them down through `AnnotateView` → `DocumentViewer` → `SpanHighlight`.
+- **Graph API filtering**: `GET /graph` accepts optional `collection_id` and `document_id` query params for server-side filtering. The FE `useGraphQuery` hook accepts `{ collection_id?, document_id? }` to scope the graph to a specific collection or document.
+- **GraphView**: React Flow visualization with collection/document filtering (Select dropdowns), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Filter controls are toggled via a Filter button. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. **KNOWN ISSUE**: Graph visualization is broken — full and filtered views show incorrect cross-collection connections. See TODO.md.
+- **GraphDetailPanel**: Right-side slide-out panel showing node type badge (color-coded), display text, type badge, properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete).
 - **Forms**: Use `react-hook-form` + `zod` + `@hookform/resolvers/zod` for all form state and validation. Use `Controller` from react-hook-form for controlled inputs. Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field` for form field layout. Never trigger mutations on blur or change — always use a Save/Submit button.
 - **Constants organization**: Move constants to their own files. Component-specific constants go in a `constants.ts` file in the component's directory. Shared constants used across multiple components go in `src/lib/constants.ts`.
 - **Component organization**: Any file in the dashboard folder that includes multiple components should be split up as follows: create a folder with the name of the main component and inside add a file for each component. For example: `SidebarPanel` would be the folder name, and `ItemCard.tsx` and `Section.tsx` would be files, as well as `SidebarPanel.tsx`.
@@ -233,6 +239,7 @@ eliceus/
 - API keys encrypted with Fernet (`core/crypto.py`), stored in Collection model
 - AI providers: factory pattern in `services/ai/__init__.py`, each provider extends `BaseLLMProvider`
 - `metadata` column on `Collection` is stored as `metadata_` in SQLModel (reserved by SQLAlchemy)
+- **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. Updated `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` to accept and persist these. Graph fetch reads display text from AGE properties first, falling back to relational SQL lookup for legacy nodes. AGE internal IDs are remapped to relational IDs in the response. **KNOWN ISSUE**: Graph filtering and visualization are broken — cross-collection connections appear incorrectly. `fetch_filtered_graph` uses relational DB for scoping but AGE edge IDs don't reliably map to relational IDs. See TODO.md.
 
 ## Commands
 
