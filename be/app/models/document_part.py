@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
 import sqlalchemy as sa
+from app.models.types import EMBEDDING_DIMENSION, Vector
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
@@ -16,6 +17,14 @@ class DocumentPart(SQLModel, table=True):
     document_id: int = Field(foreign_key="documents.id", nullable=False)
     position: int = Field(default=0)
     body: str = Field(sa_column=sa.Column(sa.Text, nullable=False))
+    embedding: Optional[list[float]] = Field(
+        default=None,
+        sa_column=sa.Column(Vector(EMBEDDING_DIMENSION), nullable=True),
+    )
+    embedding_error: Optional[str] = Field(
+        default=None,
+        sa_column=sa.Column(sa.Text, nullable=True),
+    )
     created_at: datetime = Field(
         sa_column=sa.Column(
             sa.DateTime(timezone=True),

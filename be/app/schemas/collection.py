@@ -19,6 +19,10 @@ class CollectionBase(BaseModel):
     entity_type_colors: Optional[dict[str, str]] = None
     entity_border_color: Optional[str] = None
     event_border_color: Optional[str] = None
+    embedding_provider: Optional[str] = None
+    embedding_api_key: Optional[str] = None
+    embedding_endpoint: Optional[str] = None
+    embedding_model: Optional[str] = None
 
 
 class CollectionCreate(CollectionBase):
@@ -31,6 +35,10 @@ class CollectionCreate(CollectionBase):
     event_types: list[str] = ["Action", "Interaction", "Change"]
     instructions: str = "Extract all relevant entities and events from the document. Be precise with offsets."
     prompt_template: str = ""
+    embedding_provider: str = "openai_compatible"
+    embedding_api_key: str = ""
+    embedding_endpoint: str = ""
+    embedding_model: str = "text-embedding-3-small"
 
 
 class CollectionUpdate(CollectionBase):
@@ -52,6 +60,10 @@ class CollectionRead(CollectionBase):
     entity_border_color: Optional[str] = None
     event_border_color: Optional[str] = None
     api_key_masked: str
+    embedding_provider: str
+    embedding_endpoint: str
+    embedding_model: str
+    embedding_api_key_masked: str
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)

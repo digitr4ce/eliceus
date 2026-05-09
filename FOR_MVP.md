@@ -18,11 +18,11 @@
 
 ### Semantic similarity (MVP Required)
 
-- [ ] Save embeddings of the text for semantic similarity.
+- [x] Save embeddings of the text for semantic similarity.
 
 ### Chat (MVP Required)
 
-- [ ] Ask chatbot about the current collection, document, or document part.
+- [x] Ask chatbot about the current collection, document, or document part — implemented with LangChain RAG chain using `CollectionRetriever`, SSE streaming, and `top_k` parameter
 - [ ] AI system can write queries, reason if it has enough information, look up more information.
 
 ### AI Extraction (MVP REQUIRED)

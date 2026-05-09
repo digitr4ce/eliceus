@@ -2,7 +2,7 @@ import json
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 
 GRAPH_NAME = "knowledge"
@@ -32,15 +32,15 @@ async def exec_cypher(
     safe_query = query.replace(":", r"\:")
     if params is None:
         stmt = text(f"SELECT * FROM ag_catalog.cypher('{GRAPH_NAME}', $${safe_query}$$) AS (v ag_catalog.agtype)")
-        await session.execute(stmt)
+        await session.exec(stmt)
         return
 
     stmt = text(
         f"SELECT * FROM ag_catalog.cypher('{GRAPH_NAME}', $${safe_query}$$, CAST(:params AS ag_catalog.agtype)) AS (v ag_catalog.agtype)"
     )
-    await session.execute(
+    await session.exec(
         stmt,
-        {"params": json.dumps(params)},
+        params={"params": json.dumps(params)},
     )
 
 async def fetch_cypher(
@@ -49,13 +49,13 @@ async def fetch_cypher(
     safe_query = query.replace(":", r"\:")
     if params is None:
         stmt = text(f"SELECT * FROM ag_catalog.cypher('{GRAPH_NAME}', $${safe_query}$$) AS (v ag_catalog.agtype)")
-        result = await session.execute(stmt)
+        result = await session.exec(stmt)
     else:
         stmt = text(
             f"SELECT * FROM ag_catalog.cypher('{GRAPH_NAME}', $${safe_query}$$, CAST(:params AS ag_catalog.agtype)) AS (v ag_catalog.agtype)"
         )
-        result = await session.execute(
+        result = await session.exec(
             stmt,
-            {"params": json.dumps(params)},
+            params={"params": json.dumps(params)},
         )
     return [_parse_agtype(row[0]) for row in result.fetchall()]

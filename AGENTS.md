@@ -11,7 +11,7 @@ Eliceus is a **knowledge graph annotation tool**. Users organize documents into 
 - **UI**: shadcn/ui (Radix UI primitives), Tailwind CSS 3.4, CVA, Lucide React
 - **Forms**: react-hook-form + @hookform/resolvers + zod for validation
 - **Notifications**: Sonner toasts
-- **State**: TanStack React Query 5
+- **State**: TanStack React Query 5 for server state; raw `fetch` for SSE streaming (chat, extraction)
 - **Graph**: @xyflow/react (React Flow) + dagre (auto-layout)
 - **Fonts**: Geist Variable
 - **Linting**: ESLint 9 + typescript-eslint
@@ -38,7 +38,7 @@ eliceus/
 │   │   │   ├── client.ts        # HTTP client
 │   │   │   ├── config.ts        # API config
 │   │   │   ├── errors.ts        # Error handling
-│   │   │   └── knowledge.ts     # API hooks (TanStack Query)
+│   │   │   └── knowledge.ts     # API hooks (TanStack Query + embedding status hooks)
 │   │   ├── components/
 │   │   │   ├── ui/              # shadcn/ui primitives
 │   │   │   │   ├── badge.tsx         # CVA-based badge with asChild support
@@ -108,6 +108,18 @@ eliceus/
 │   │   │   │   ├── GraphDetailPanel/
 │   │   │   │   │   ├── GraphDetailPanel.tsx  # Right-side slide-out panel for graph node details
 │   │   │   │   │   └── constants.ts          # NODE_TYPE_CONFIG
+│   │   │   │   ├── ChatWidget/
+│   │   │   │   │   └── ChatWidget.tsx        # Floating chat bubble with SSE streaming
+│   │   │   │   └── SemanticView/
+│   │   │   │       ├── CollectionEmptyState.tsx  # Empty state with collection selector
+│   │   │   │       ├── EmbeddingConfigDialog.tsx # Dialog for embedding model config
+│   │   │   │       ├── SemanticView.tsx          # Semantic search + embeddings panel
+│   │   │   │       └── DocumentEmbeddingList/    # Document embedding management
+│   │   │   │           ├── constants.ts          # Scope type
+│   │   │   │           ├── DocRow.tsx            # Document row with embed button
+│   │   │   │           ├── DocumentEmbeddingList.tsx  # Main component
+│   │   │   │           ├── DocumentSelect.tsx    # Reusable document dropdown
+│   │   │   │           └── PartRow.tsx           # Part row with checkbox/error icon
 │   │   │   └── GraphView.tsx    # React Flow visualization with filtering, node click/fade, detail panel
 │   │   ├── lib/
 │   │   │   ├── colors.ts        # getEntityTypeColor(), getEventTypeColor(), generateColorForType(), resolveTypeColor(), curated COLOR_PALETTE (25 colors)
@@ -115,10 +127,11 @@ eliceus/
 │   │   ├── hooks/
 │   │   │   ├── useAIExtraction.ts  # AI extraction state + LLM calls
 │   │   │   ├── useExtractionStream.ts  # SSE streaming extraction
+│   │   │   ├── useChat.ts          # Chat SSE streaming hook
 │   │   │   └── useSelection.ts     # Text selection hook
 │   │   ├── pages/Dashboard.tsx  # Main page orchestrator
 │   │   ├── types/
-│   │   │   ├── ai.ts            # ExtractionResult, ExtractionSaveSummary
+│   │   │   ├── ai.ts            # ExtractionResult, ExtractionSaveSummary, ChatMessage, UseChatOptions
 │   │   │   ├── annotation.ts     # Annotation, AnnotationNode, AliasInfo (span+entity/event + alias metadata)
 │   │   │   ├── collection.ts    # Collection, AIProvider, Create/UpdateCollectionPayload (includes entity_type_colors)
 │   │   │   ├── common.ts        # FromSpanSelection, SIDEBAR_ITEM_TYPES, SidebarItemType, SidebarNavigationHandler
@@ -163,6 +176,7 @@ eliceus/
 │   │   │   ├── collections.py   # Collection queries
 │   │   │   ├── document_parts.py # DocumentPart queries
 │   │   │   ├── documents.py    # Document queries (eager-load parts)
+│   │   │   ├── embeddings.py   # Embedding status + generation queries
 │   │   │   ├── entities.py     # Entity CRUD queries (get, update, delete)
 │   │   │   ├── events.py       # Event CRUD queries (get, update, delete)
 │   │   │   ├── spans.py        # Span queries (document_part_id), annotations, update, get
@@ -175,6 +189,7 @@ eliceus/
 │   │   │   ├── document_part.py # DocumentPartCreate/Update/Read
 │   │   │   ├── document.py     # DocumentReadWithParts
 │   │   │   ├── ai.py           # ExtractionRequest/Response, SaveExtractionRequest/Response (events_skipped)
+│   │   │   ├── embedding.py    # EmbeddingStatus, EmbeddingGenerationResult
 │   │   │   ├── span.py         # SpanCreate, SpanRead, SpanUpdate
 │   │   │   ├── entity.py       # EntityFromSpanCreate, EntityRead, EntityUpdate
 │   │   │   ├── event.py        # EventFromSpanCreate, EventRead, EventUpdate
@@ -186,6 +201,8 @@ eliceus/
 │   │       └── ai/             # Multi-provider LLM support
 │   │           ├── __init__.py # Provider factory
 │   │           ├── base.py     # Abstract BaseLLMProvider
+│   │           ├── collection_retriever.py  # pgvector-based retrieval for RAG/semantic search
+│   │           ├── embedding_provider.py    # Embedding model provider (OpenAI, Google, etc.)
 │   │           ├── openai_compat.py
 │   │           ├── openrouter.py
 │   │           ├── anthropic.py
@@ -215,6 +232,11 @@ eliceus/
 - **Auto-type registration**: Creating or updating an entity/event automatically adds its type to the collection's `entity_types`/`event_types` arrays (backend: `knowledge._ensure_type_on_collection`). This keeps the collection's type lists in sync with actual usage.
 - **Annotations API**: `GET /annotations/documents/{id}` and `/annotations/document-parts/{id}` return span data joined with their associated entity/event via `entity_id`/`event_id` FKs on the Span model. The FE fetches these via `useDocumentAnnotationsQuery` and passes them down through `AnnotateView` → `DocumentViewer` → `SpanHighlight`.
 - **Graph API filtering**: `GET /graph` accepts optional `collection_id` and `document_id` query params for server-side filtering. The FE `useGraphQuery` hook accepts `{ collection_id?, document_id? }` to scope the graph to a specific collection or document.
+- **Chat RAG**: Chat uses a LangChain RAG chain with `CollectionRetriever` (`services/ai/collection_retriever.py`), a shared `BaseRetriever` that embeds queries and retrieves similar document parts via pgvector. The same retriever powers the semantic search endpoint. Chat RAG chain: `retriever | format_docs → prompt → model → StrOutputParser`, streamed via SSE. `top_k` controls retrieval count (default 5). Chat currently falls back to main AI config (`provider`, `model`, `api_key`) since dedicated chat config fields don't exist yet.
+- **ChatWidget** (`components/dashboard/ChatWidget/ChatWidget.tsx`): Floating chat bubble (bottom-right) that expands into a card with message history and input. Uses `useChat` hook for SSE streaming. Supports collection/document/part scoping via Select dropdowns. Local scope state initializes from props but stays independent — user's chat scope selection won't be overridden when navigating the main view.
+- **SemanticView** (`components/dashboard/SemanticView/`): Semantic search + embeddings management. `CollectionEmptyState` extracted for no-collection state. `DocumentEmbeddingList` folder contains sub-components (`DocRow`, `PartRow`, `DocumentSelect`, `EmptyState` from `components/ui/`). Uses `EmbeddingConfigDialog` for model config.
+- **Embedding error handling**: Failed embeddings store error message in `embedding_error` on `DocumentPart`. UI shows "Errors" scope to display and retry failed parts. `AlertCircle` icon marks errored parts.
+- **SSE streaming**: Chat and extraction use raw `fetch` with `ReadableStream` for SSE, not TanStack Query. TanStack Query is for cacheable server state; streaming responses are ephemeral conversation state with incremental updates.
 - **GraphView**: React Flow visualization with collection/document filtering (Select dropdowns), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Filter controls are toggled via a Filter button. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. **KNOWN ISSUE**: Graph visualization is broken — full and filtered views show incorrect cross-collection connections. See TODO.md.
 - **GraphDetailPanel**: Right-side slide-out panel showing node type badge (color-coded), display text, type badge, properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete).
 - **Forms**: Use `react-hook-form` + `zod` + `@hookform/resolvers/zod` for all form state and validation. Use `Controller` from react-hook-form for controlled inputs. Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field` for form field layout. Never trigger mutations on blur or change — always use a Save/Submit button.
@@ -236,8 +258,11 @@ eliceus/
 - Repositories use Apache AGE Cypher for graph operations (`repositories/age.py`)
 - SQLModel for relational data, Cypher for graph data
 - Async throughout — use `async def` for all route handlers
+- **Use `session.exec()` for all queries**: Replaces deprecated `session.execute()` + `.scalars()`. Returns `ScalarResult` — use `.first()`, `.one()`, `.all()` on the awaited result. For raw SQL: `session.exec(text(...))`. Always use `sqlmodel.select` (not `sqlalchemy.select`) to get model instances instead of `Row` objects.
 - API keys encrypted with Fernet (`core/crypto.py`), stored in Collection model
+- **Crypto helpers**: `get_decrypted()` and `get_masked()` in `core/crypto.py` — use directly instead of wrapper functions.
 - AI providers: factory pattern in `services/ai/__init__.py`, each provider extends `BaseLLMProvider`
+- **Embeddings**: `OpenAIEmbeddings(check_embedding_ctx_length=False)` skips tokenization and sends raw text to the API. Works for all OpenAI-compatible providers (openai_compatible, openrouter, local_llama). Google uses `GoogleGenerativeAIEmbeddings` which sends raw text natively.
 - `metadata` column on `Collection` is stored as `metadata_` in SQLModel (reserved by SQLAlchemy)
 - **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. Updated `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` to accept and persist these. Graph fetch reads display text from AGE properties first, falling back to relational SQL lookup for legacy nodes. AGE internal IDs are remapped to relational IDs in the response. **KNOWN ISSUE**: Graph filtering and visualization are broken — cross-collection connections appear incorrectly. `fetch_filtered_graph` uses relational DB for scoping but AGE edge IDs don't reliably map to relational IDs. See TODO.md.
 

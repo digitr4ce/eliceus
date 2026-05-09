@@ -22,12 +22,14 @@ import {
 } from "@/api/knowledge"
 import { GraphView } from "@/components/GraphView"
 import { AnnotateView } from "@/components/dashboard/AnnotateView/AnnotateView"
+import { ChatWidget } from "@/components/dashboard/ChatWidget/ChatWidget"
 import { CollectionPanel } from "@/components/dashboard/CollectionPanel/CollectionPanel"
 import { CreateDialog } from "@/components/dashboard/CreateDialog/CreateDialog"
 import { DocumentPartDialog } from "@/components/dashboard/DocumentPartDialog/DocumentPartDialog"
 import { EntityDialog } from "@/components/dashboard/EntityDialog"
 import { EventDialog } from "@/components/dashboard/EventDialog/EventDialog"
 import { LinkDialog } from "@/components/dashboard/LinkDialog/LinkDialog"
+import { SemanticView } from "@/components/dashboard/SemanticView/SemanticView"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import {
@@ -50,7 +52,7 @@ import { DEFAULT_EXTRACTION_PROMPT } from "@/lib/constants"
 type DialogType = "entity" | "event" | "link" | null
 
 export function Dashboard() {
-  const [activeTab, setActiveTab] = useState<"annotate" | "graph">("annotate")
+  const [activeTab, setActiveTab] = useState<"annotate" | "graph" | "semantic">("annotate")
   const [selectedCollection, setSelectedCollection] = useState<Collection | null>(null)
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<number | null>(null)
@@ -182,6 +184,22 @@ export function Dashboard() {
       onSuccess: (updated) => {
         setSelectedCollection(updated)
       },
+    })
+  }
+
+  const handleUpdateSemanticCollection = (payload: UpdateCollectionPayload) => {
+    if (!selectedCollection) return Promise.reject(new Error("No collection selected"))
+    return new Promise<void>((resolve, reject) => {
+      updateCollectionMutation.mutate(
+        { id: selectedCollection.id, payload },
+        {
+          onSuccess: (updated) => {
+            setSelectedCollection(updated)
+            resolve()
+          },
+          onError: reject,
+        },
+      )
     })
   }
 
@@ -318,6 +336,13 @@ export function Dashboard() {
             >
               Graph
             </Button>
+            <Button
+              variant={activeTab === "semantic" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setActiveTab("semantic")}
+            >
+              Semantic
+            </Button>
           </div>
         </div>
 
@@ -433,6 +458,24 @@ export function Dashboard() {
         </div>
       )}
 
+      {activeTab === "semantic" && (
+        <div className="flex min-h-0 flex-1">
+          <Card className="flex w-full flex-col overflow-hidden">
+            <SemanticView
+              collections={collectionsQuery.data ?? []}
+              collection={selectedCollection}
+              onSelectCollection={setSelectedCollection}
+              onUpdateCollection={handleUpdateSemanticCollection}
+              isSaving={updateCollectionMutation.isPending}
+              onSelectPart={(partId) => {
+                setActiveTab("annotate")
+                setSelectedPartId(partId)
+              }}
+            />
+          </Card>
+        </div>
+      )}
+
       <SelectionMenu
         selection={selection}
         onEntity={() => handleDialogOpen("entity")}
@@ -532,6 +575,15 @@ export function Dashboard() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ChatWidget
+        collectionId={selectedCollection?.id ?? null}
+        collectionTitle={selectedCollection?.title}
+        documents={documents}
+        documentParts={documentPartsMemo}
+        selectedDocumentId={selectedDocument?.id ?? null}
+        selectedPartId={selectedPartId}
+      />
     </div>
   )
 }

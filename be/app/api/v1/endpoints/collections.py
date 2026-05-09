@@ -5,12 +5,15 @@ from fastapi import APIRouter, HTTPException
 from fastapi.sse import EventSourceResponse
 
 from app.api.deps import get_collection_or_404
+from app.core.crypto import get_masked
 from app.db.db import SessionDep
 from app.models import Collection, Entity, Event
 from app.repositories import collections as coll_repo
 from app.repositories import documents as doc_repo
 from app.repositories import graph
 from app.schemas import (
+    ChatRequest,
+    ChatStreamEvent,
     CollectionCreate,
     CollectionRead,
     CollectionUpdate,
@@ -44,7 +47,11 @@ def _collection_to_read(collection: Collection) -> CollectionRead:
         entity_type_colors=collection.entity_type_colors,
         entity_border_color=collection.entity_border_color,
         event_border_color=collection.event_border_color,
-        api_key_masked=knowledge.get_collection_masked_key(collection),
+        api_key_masked=get_masked(collection.encrypted_api_key),
+        embedding_provider=collection.embedding_provider,
+        embedding_endpoint=collection.embedding_endpoint,
+        embedding_model=collection.embedding_model,
+        embedding_api_key_masked=get_masked(collection.encrypted_embedding_api_key),
         created_at=collection.created_at,
     )
 
@@ -75,6 +82,10 @@ async def create_collection(
         instructions=payload.instructions,
         prompt_template=payload.prompt_template,
         entity_type_colors=payload.entity_type_colors,
+        embedding_provider=payload.embedding_provider,
+        embedding_api_key=payload.embedding_api_key,
+        embedding_endpoint=payload.embedding_endpoint,
+        embedding_model=payload.embedding_model,
     )
     return _collection_to_read(collection)
 
@@ -240,3 +251,20 @@ async def save_extraction_results(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return SaveExtractionResponse(**result)
+
+
+@router.post("/{collection_id}/chat/stream", response_class=EventSourceResponse)
+async def stream_chat(
+    collection_id: int,
+    payload: ChatRequest,
+    session: SessionDep,
+) -> AsyncIterable[ChatStreamEvent]:
+    collection = await get_collection_or_404(session, collection_id)
+    async for event in knowledge.run_chat_stream(
+        session,
+        collection,
+        payload.messages,
+        payload.document_part_id,
+        top_k=payload.top_k or 5,
+    ):
+        yield event

@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import before_log, retry, stop_after_attempt, wait_exponential
 
 from app.core.config import settings
@@ -32,6 +33,12 @@ engine = create_async_engine(database_uri, **engine_kwargs)
 SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
+async def _register_vector_codec(conn):
+    if database_driver.startswith("postgresql+asyncpg"):
+        from pgvector.asyncpg import register_vector
+        await register_vector(conn)
+
+
 @retry(
     stop=stop_after_attempt(5),
     wait=wait_exponential(multiplier=1, min=2, max=10),
@@ -40,11 +47,16 @@ SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=
 )
 async def get_db_connection() -> None:
     async with engine.connect() as conn:
+        raw_conn = await conn.get_raw_connection()
+        await _register_vector_codec(raw_conn.driver_connection)
         await conn.execute(text("SELECT 1"))
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
     async with SessionLocal() as session:
+        raw_conn = await session.connection()
+        driver_conn = (await raw_conn.get_raw_connection()).driver_connection
+        await _register_vector_codec(driver_conn)
         yield session
 
 

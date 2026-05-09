@@ -5,10 +5,9 @@ if TYPE_CHECKING:
     from app.models.span import Span
 
 import sqlalchemy as sa
+from app.models.types import Vector
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, Relationship, SQLModel
-
-from app.models.types import Vector
 
 
 class Event(SQLModel, table=True):

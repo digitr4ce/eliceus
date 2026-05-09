@@ -19,6 +19,8 @@ class DocumentPartRead(BaseModel):
     document_id: int
     position: int
     body: str
+    embedding: Optional[list[float]] = None
+    embedding_error: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

@@ -81,6 +81,7 @@ Root `.env` (copy from `env.example`):
 | `PUT` | `/collections/{id}` | Update collection (AI config, prompt config) |
 | `DELETE` | `/collections/{id}` | Delete collection |
 | `POST` | `/collections/{id}/extract` | Run AI extraction on a document part |
+| `POST` | `/collections/{id}/chat/stream` | Stream chat with RAG (optional `document_part_id`, `top_k`) |
 
 ### Documents (`/collections/{id}/documents`)
 | Method | Route | Description |
@@ -142,6 +143,14 @@ Root `.env` (copy from `env.example`):
 |---|---|---|
 | `GET` | `/graph` | Full graph export (optional `?collection_id=X&document_id=Y` for filtering) |
 
+### Embeddings (`/embeddings`)
+| Method | Route | Description |
+|---|---|---|
+| `POST` | `/embeddings/generate` | Generate embeddings for documents/parts (optional `document_ids`, `part_ids`) |
+| `GET` | `/embeddings/status/collections/{id}` | Get embedding status for all documents in a collection |
+| `GET` | `/embeddings/status/documents/{id}` | Get embedding status for all parts in a document |
+| `POST` | `/embeddings/semantic-search` | Semantic search (requires `collection_id`, `query`) |
+
 ## AI Providers (Backend)
 
 Multi-provider LLM support via factory pattern (`services/ai/__init__.py`). Each provider extends `BaseLLMProvider` (`services/ai/base.py`). Extraction uses LangChain (`langchain_community`, `langchain_core`) for document loading and chat model orchestration:
@@ -157,10 +166,15 @@ Multi-provider LLM support via factory pattern (`services/ai/__init__.py`). Each
 
 API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collection model. The `ENCRYPTION_KEY` env var is required.
 
+**Chat RAG**: Uses LangChain `BaseRetriever` (`CollectionRetriever` in `services/ai/collection_retriever.py`) that embeds queries via the collection's embedding model and retrieves similar document parts via pgvector cosine similarity. Powers both the semantic search endpoint and chat RAG. Chat chain: `retriever | format_docs → prompt → model → StrOutputParser()`, streamed via SSE. `top_k` controls retrieval count (default 5). Chat currently falls back to main AI config (`provider`, `model`, `api_key`) since dedicated chat config fields don't exist yet.
+
+**Embeddings**: `OpenAIEmbeddings(check_embedding_ctx_length=False)` skips tokenization and sends raw text to the API. Works for all OpenAI-compatible providers (openai_compatible, openrouter, local_llama). Google uses `GoogleGenerativeAIEmbeddings` which sends raw text natively. Failed embeddings store error message in `embedding_error` on `DocumentPart`. UI shows "Errors" scope to display and retry failed parts.
+
 ## Frontend Notes
 
-- All data fetching is done with TanStack React Query (hooks in `api/knowledge.ts`).
+- All data fetching is done with TanStack React Query (hooks in `api/knowledge.ts`). SSE streaming (chat, extraction) uses raw `fetch` with `ReadableStream` — TanStack Query is for cacheable server state, not ephemeral streaming responses.
 - UI uses shadcn/ui components; prefer reusable components from `components/ui/` over raw divs with Tailwind class strings.
+- **EmptyState**: `components/ui/empty-state.tsx` is the reusable UI primitive. Domain-specific empty states (like `CollectionEmptyState`) live in their feature folder.
 - **Forms**: All collection config forms (AIConfigPanel, PromptConfigPanel) use `react-hook-form` + `zod` + `@hookform/resolvers/zod` with a Save button. Never trigger API mutations on blur/change.
 <!-- TODO: Get rid of backward compatibility. -->
 - **Field components**: Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field.tsx` for form field layout. The older `FormField`/`FormGrid` from `form-field.tsx` remain for backward compatibility.
@@ -176,6 +190,9 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - **UXConfigPanel** (`components/dashboard/UXConfigPanel/UXConfigPanel.tsx`): Dedicated panel for entity and event type color configuration (moved out of `AIConfigPanel`). Computes missing colors on mount using `generateColorForType()` (deterministic hash from curated 25-color palette in `lib/colors.ts`). Priority: existing custom → hardcoded default → auto-generated. Colors are auto-saved immediately via `onUpdate`. Reset button falls back to auto-generated or default color. Uses `key={collection.id}` pattern for clean re-mount on collection change. Derives types from both `collection.entity_types`/`event_types` AND actual entity/event types in the database (via `entities` and `events` props), so manually created types like "Meeting" always appear.
 - **Auto-type registration**: Creating or updating an entity/event automatically adds its type to the collection's `entity_types`/`event_types` arrays (backend: `knowledge._ensure_type_on_collection`). This keeps the collection's type lists in sync with actual usage.
 - **SidebarPanel** uses a Select dropdown (not tabs) to switch between "Nodes & Edges", "AI Config", "UX Config", and "Prompts" views.
+- **ChatWidget** (`components/dashboard/ChatWidget/ChatWidget.tsx`): Floating chat bubble (bottom-right) that expands into a card with message history and input. Always visible. Shows collection name in title. Uses `useChat` hook (`hooks/useChat.ts`) for SSE streaming. Supports collection/document/part scoping via Select dropdowns. Local scope state initializes from props but stays independent — user's chat scope selection won't be overridden when navigating the main view.
+- **SemanticView** (`components/dashboard/SemanticView/`): Semantic search + embeddings management. `CollectionEmptyState` extracted for no-collection state. `DocumentEmbeddingList` folder contains sub-components (`DocRow`, `PartRow`, `DocumentSelect`, `EmptyState` from `components/ui/`). Uses `EmbeddingConfigDialog` for model config.
+- **Embedding error handling**: Failed embeddings store error message in `embedding_error` on `DocumentPart`. UI shows "Errors" scope to display and retry failed parts. `AlertCircle` icon marks errored parts.
 
 ### ESLint (eslint-plugin-react-hooks v7)
 
@@ -208,6 +225,9 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - SQLModel for relational data, Apache AGE (Cypher) for graph data
 - Dependency injection helpers in `api/deps.py`: `get_collection_or_404`, `get_document_or_404`, `get_document_part_or_404`, `get_entity_or_404`, `get_event_or_404`, `get_span_or_404`, `get_collection_for_document_part_or_404`
 - Business logic lives in `services/knowledge.py`. `create_event_from_span` accepts `require_entity_overlap: bool = True` to skip the entity overlap check (used by AI extraction). Return from `save_extraction_results` uses `events_skipped` key for events created without entity overlap.
+- **Use `session.exec()` for all queries**: Replaces deprecated `session.execute()` + `.scalars()`. Returns `ScalarResult` — use `.first()`, `.one()`, `.all()` on the awaited result. For raw SQL: `session.exec(text(...))`. Always use `sqlmodel.select` (not `sqlalchemy.select`) to get model instances instead of `Row` objects.
+- **Crypto helpers**: `get_decrypted()` and `get_masked()` in `core/crypto.py` — use directly instead of wrapper functions.
+- **Embeddings**: `OpenAIEmbeddings(check_embedding_ctx_length=False)` skips tokenization and sends raw text to the API. Works for all OpenAI-compatible providers (openai_compatible, openrouter, local_llama). Google uses `GoogleGenerativeAIEmbeddings` which sends raw text natively.
 - Graph operations in `repositories/graph.py` use AGE Cypher queries (collection-scoped)
 - Entity/Event CRUD in `repositories/entities.py` and `repositories/events.py`
 - Span annotations fetched via `repositories/spans.py` — `list_annotations_for_document()` and `list_annotations_for_document_part()` join spans with entities/events

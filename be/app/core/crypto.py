@@ -41,3 +41,11 @@ def mask_key(key: str) -> str:
     if len(key) <= 8:
         return "***"
     return key[:4] + "..." + key[-3:]
+
+
+def get_decrypted(encrypted: str) -> str:
+    return decrypt_value(encrypted) if encrypted else ""
+
+
+def get_masked(encrypted: str) -> str:
+    return mask_key(decrypt_value(encrypted)) if encrypted else ""

@@ -19,6 +19,10 @@ export type {
   AIProvider,
   CreateCollectionPayload,
   UpdateCollectionPayload,
+  SemanticSearchResult,
+  EmbeddingStatus,
+  DocumentEmbeddingStatus,
+  PartEmbeddingStatus,
 } from "./collection"
 export type {
   Document,
@@ -34,7 +38,7 @@ export type {
 export type { Span } from "./span"
 export type { LinkCreate, Link } from "./link"
 export type { GraphNode, GraphEdge, GraphExport, GraphNodeData } from "./graph"
-export type { ExtractionResult, ExtractionSaveSummary } from "./ai"
+export type { ExtractionResult, ExtractionSaveSummary, ChatMessage, UseChatOptions } from "./ai"
 export type { Annotation, AnnotationNode, AliasInfo } from "./annotation"
 
 export type Entity = KnowledgeNode

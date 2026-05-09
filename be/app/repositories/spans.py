@@ -1,8 +1,8 @@
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models import Document, Entity, Event, Span
-from sqlalchemy.orm import selectinload
 
 from app.schemas.annotation import AnnotationNode, AnnotationRead
 
@@ -13,79 +13,75 @@ from app.repositories import graph as graph_repo
 async def list_spans_for_document_part(
     session: AsyncSession, document_part_id: int, limit: int, offset: int
 ) -> list[Span]:
-    result = await session.execute(
+    result = await session.exec(
         select(Span)
         .where(Span.document_part_id == document_part_id)
         .order_by(Span.start_offset.asc())
         .limit(limit)
         .offset(offset)
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 
 async def list_spans_in_range(
     session: AsyncSession, document_part_id: int, start_offset: int, end_offset: int
 ) -> list[Span]:
-    result = await session.execute(
+    result = await session.exec(
         select(Span).where(
             Span.document_part_id == document_part_id,
             Span.start_offset >= start_offset,
             Span.end_offset <= end_offset,
         )
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 
 async def list_annotations_for_document_part(
     session: AsyncSession, document_part_id: int
 ) -> list[Span]:
-    result = await session.execute(
+    result = await session.exec(
         select(Span)
         .where(Span.document_part_id == document_part_id)
         .order_by(Span.start_offset.asc())
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 # TODO: This is convoluted. Find a better way.
 async def list_annotations_for_document(
     session: AsyncSession, document_id: int
 ) -> list[AnnotationRead]:
-    doc_result = await session.execute(
+    doc_result = await session.exec(
         select(Document)
         .where(Document.id == document_id)
         .options(selectinload(Document.parts))
     )
-    doc = doc_result.scalar_one_or_none()
+    doc = doc_result.first()
     if not doc:
         return []
     part_ids = [p.id for p in doc.parts]
     if not part_ids:
         return []
 
-    result = await session.execute(
+    result = await session.exec(
         select(Span)
         .where(Span.document_part_id.in_(part_ids))
         .order_by(Span.document_part_id.asc(), Span.start_offset.asc())
     )
-    spans = list(result.scalars().all())
+    spans = list(result.all())
 
     entity_ids = {s.entity_id for s in spans if s.entity_id is not None}
     event_ids = {s.event_id for s in spans if s.event_id is not None}
 
     entities_map: dict[int, Entity] = {}
     if entity_ids:
-        entity_result = await session.execute(
-            select(Entity).where(Entity.id.in_(entity_ids))
-        )
-        for entity in entity_result.scalars().all():
+        entity_result = await session.exec(select(Entity).where(Entity.id.in_(entity_ids)))
+        for entity in entity_result.all():
             entities_map[entity.id] = entity
 
     events_map: dict[int, AnnotationNode] = {}
     if event_ids:
-        event_result = await session.execute(
-            select(Event).where(Event.id.in_(event_ids))
-        )
-        for event in event_result.scalars().all():
+        event_result = await session.exec(select(Event).where(Event.id.in_(event_ids)))
+        for event in event_result.all():
             events_map[event.id] = AnnotationNode(
                 id=event.id,
                 label=event.label,
@@ -131,8 +127,8 @@ async def list_annotations_for_document(
 
 
 async def get_span(session: AsyncSession, span_id: int) -> Span | None:
-    result = await session.execute(select(Span).where(Span.id == span_id))
-    return result.scalar_one_or_none()
+    result = await session.exec(select(Span).where(Span.id == span_id))
+    return result.first()
 
 # TODO: Same format in multiple parts of the app. Simplify.
 async def update_span(

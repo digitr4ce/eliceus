@@ -1,4 +1,20 @@
+from enum import Enum
+
 from pydantic import BaseModel, Field
+
+
+class ExtractionStreamType(str, Enum):
+    token = "token"
+    result = "result"
+    error = "error"
+    done = "done"
+
+
+class ChatStreamType(str, Enum):
+    token = "token"
+    error = "error"
+    done = "done"
+
 
 # TODO: These extractions are basically the same. Think about how we will represent graphs and whether we want to keep this as such.
 class ExtractedEntity(BaseModel):
@@ -32,8 +48,7 @@ class ExtractionResponse(BaseModel):
 
 
 class ExtractionStreamEvent(BaseModel):
-    # TODO: Add these events to a constant?
-    type: str  # "token", "result", "error", "done"
+    type: ExtractionStreamType
     data: str
 
 
@@ -56,3 +71,19 @@ class SaveExtractionResponse(BaseModel):
     events_created: int
     events_skipped: list[str]
     relations_created: int
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage]
+    document_part_id: int | None = None
+    top_k: int | None = None
+
+
+class ChatStreamEvent(BaseModel):
+    type: ChatStreamType
+    content: str

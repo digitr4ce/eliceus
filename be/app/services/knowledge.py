@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import tempfile
 from pathlib import Path
@@ -13,12 +14,24 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.crypto import decrypt_value, encrypt_value, mask_key
+from app.core.crypto import encrypt_value, get_decrypted
 from app.models import Collection, Document, DocumentPart, Entity, Event, Span
 from app.repositories import document_parts, documents, graph, spans
-from app.schemas.ai import ExtractionSchema, ExtractionStreamEvent
+from app.repositories import embeddings as emb_repo
+from app.repositories import document_parts as dp_repo
+
+from app.schemas.ai import ExtractionSchema, ExtractionStreamEvent, ChatStreamEvent
+from app.services.ai.embedding_provider import get_embedding_model
 from app.services.ai.provider_factory import get_chat_model
+from app.services.ai.collection_retriever import CollectionRetriever
 from app.api.deps import get_collection_for_document_part_or_404
+
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from operator import itemgetter
+
+
+logger = logging.getLogger(__name__)
 
 # TODO: This is getting big. Extract prompt template to its own area near langchain code. Separate the rest into logical parts.
 
@@ -126,9 +139,14 @@ async def create_collection(
     instructions: str = "Extract all relevant entities and events from the document. Be precise with offsets.",
     prompt_template: str = "",
     entity_type_colors: dict[str, str] | None = None,
+    embedding_provider: str = "openai_compatible",
+    embedding_api_key: str = "",
+    embedding_endpoint: str = "",
+    embedding_model: str = "text-embedding-3-small",
 ) -> Collection:
     # TODO: We should create protected routes and guards.
     encrypted_key = encrypt_value(api_key) if api_key else ""
+    encrypted_embedding_key = encrypt_value(embedding_api_key) if embedding_api_key else ""
     collection = Collection(
         title=title,
         description=description,
@@ -144,6 +162,10 @@ async def create_collection(
         instructions=instructions,
         prompt_template=prompt_template or DEFAULT_PROMPT_TEMPLATE,
         entity_type_colors=entity_type_colors,
+        embedding_provider=embedding_provider,
+        encrypted_embedding_api_key=encrypted_embedding_key,
+        embedding_endpoint=embedding_endpoint,
+        embedding_model=embedding_model,
     )
     session.add(collection)
     await session.flush()
@@ -160,6 +182,8 @@ async def update_collection(
 ) -> Collection:
     if "api_key" in updates and updates["api_key"] is not None:
         updates["encrypted_api_key"] = encrypt_value(updates.pop("api_key"))
+    if "embedding_api_key" in updates and updates["embedding_api_key"] is not None:
+        updates["encrypted_embedding_api_key"] = encrypt_value(updates.pop("embedding_api_key"))
     if "metadata" in updates:
         updates["metadata_"] = updates.pop("metadata")
     for key, value in updates.items():
@@ -169,18 +193,6 @@ async def update_collection(
     await session.commit()
     await session.refresh(collection)
     return collection
-
-
-def get_collection_api_key(collection: Collection) -> str:
-    if not collection.encrypted_api_key:
-        return ""
-    return decrypt_value(collection.encrypted_api_key)
-
-
-def get_collection_masked_key(collection: Collection) -> str:
-    if not collection.encrypted_api_key:
-        return ""
-    return mask_key(decrypt_value(collection.encrypted_api_key))
 
 
 async def create_document(
@@ -601,7 +613,7 @@ async def run_extraction(
     if not part:
         raise ValueError("Document part not found")
 
-    api_key = get_collection_api_key(collection)
+    api_key = get_decrypted(collection.encrypted_api_key)
     if not api_key and collection.provider not in ("local_llama",):
         raise ValueError("API key not configured for this collection")
 
@@ -645,7 +657,7 @@ async def run_extraction_stream(
         yield ExtractionStreamEvent(type="error", data="Document part not found")
         return
 
-    api_key = get_collection_api_key(collection)
+    api_key = get_decrypted(collection.encrypted_api_key)
     if not api_key and collection.provider not in ("local_llama",):
         yield ExtractionStreamEvent(type="error", data="API key not configured")
         return
@@ -732,3 +744,171 @@ def _build_extraction_messages(collection: Collection, document_text: str) -> li
         SystemMessage(content=system_prompt),
         HumanMessage(content=user_prompt),
     ]
+
+
+async def generate_document_part_embedding(
+    session: AsyncSession,
+    collection: Collection,
+    document_part: DocumentPart,
+) -> list[float]:
+    api_key = get_decrypted(collection.encrypted_embedding_api_key)
+    if not api_key and collection.embedding_provider != "local_llama":
+        raise ValueError("Embedding API key is not configured for this collection")
+
+    embedder = get_embedding_model(
+        provider=collection.embedding_provider,
+        model=collection.embedding_model,
+        api_key=api_key,
+        endpoint=collection.embedding_endpoint or None,
+    )
+    try:
+        embeddings = await embedder.aembed_documents([document_part.body])
+    except ValueError:
+        raise
+    except Exception as e:
+        logger.exception("Embedding API call failed for provider=%s model=%s", collection.embedding_provider, collection.embedding_model)
+        raise ValueError(f"Embedding API error: {e}") from e
+    if not embeddings or not embeddings[0]:
+        raise ValueError(f"No embedding data received for model={collection.embedding_model}. This model may not support embeddings on this provider.")
+    return embeddings[0]
+
+
+async def batch_generate_embeddings(
+    session: AsyncSession,
+    collection: Collection,
+    document_ids: list[int] | None = None,
+) -> dict:
+    collection_id = collection.id
+    parts = await emb_repo.get_parts_without_embeddings(
+        session, collection_id, document_ids
+    )
+    if not parts:
+        return {"processed": 0, "total": 0}
+
+    processed = 0
+    errored = 0
+    for part in parts:
+        try:
+            embedding = await generate_document_part_embedding(
+                session, collection, part
+            )
+            part.embedding = embedding
+            part.embedding_error = None
+            session.add(part)
+            await session.commit()
+            processed += 1
+        except ValueError:
+            raise
+        except Exception as e:
+            await session.rollback()
+            errored += 1
+            part.embedding_error = str(e)
+            session.add(part)
+            await session.commit()
+            logger.exception("Failed to generate embedding for part %d", part.id)
+
+    status = await emb_repo.get_embedding_status(
+        session, collection_id, document_ids
+    )
+    return {"processed": processed, "errored": errored, **status}
+
+
+async def generate_embeddings_for_parts(
+    session: AsyncSession,
+    collection: Collection,
+    part_ids: list[int],
+) -> dict:
+    collection_id = collection.id
+    processed = 0
+    errored = 0
+    for part_id in part_ids:
+        part = await dp_repo.get_document_part(session, part_id)
+        if not part or part.embedding is not None:
+            continue
+        try:
+            embedding = await generate_document_part_embedding(
+                session, collection, part
+            )
+            part.embedding = embedding
+            part.embedding_error = None
+            session.add(part)
+            await session.commit()
+            processed += 1
+        except ValueError:
+            raise
+        except Exception as e:
+            await session.rollback()
+            errored += 1
+            part.embedding_error = str(e)
+            session.add(part)
+            await session.commit()
+            logger.exception("Failed to generate embedding for part %d", part_id)
+
+    status = await emb_repo.get_embedding_status(session, collection_id)
+    return {"processed": processed, "errored": errored, **status}
+
+
+async def run_chat_stream(
+    session: AsyncSession,
+    collection: Collection,
+    messages: list,
+    document_part_id: int | None = None,
+    top_k: int = 5,
+) -> AsyncGenerator:
+    api_key = get_decrypted(collection.encrypted_api_key)
+    if not api_key and collection.provider != "local_llama":
+        yield ChatStreamEvent(type="error", content="API key is not configured")
+        return
+
+    model = get_chat_model(
+        provider=collection.provider,
+        model=collection.model,
+        api_key=api_key,
+        endpoint=collection.endpoint or None,
+    )
+
+    retriever = CollectionRetriever(
+        session=session,
+        collection=collection,
+        k=top_k,
+    )
+
+    def format_docs(docs):
+        parts = []
+        for doc in docs:
+            meta = doc.metadata
+            parts.append(
+                f"### Document Part (id={meta['part_id']}, position={meta['position']}, similarity={meta['similarity']:.2f})\n\n{doc.page_content}"
+            )
+        return "\n\n---\n\n".join(parts)
+
+    default_system = (
+        f'You are a helpful assistant for the knowledge graph collection "{collection.title}". '
+        "Use the following retrieved context from the collection to answer questions. "
+        "If you don't know, say so. Always respond helpfully and concisely.\n\n"
+        "{context}"
+    )
+    system_prompt = getattr(collection, "chat_system_prompt", None) or default_system
+
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", system_prompt),
+        ("human", "{input}"),
+    ])
+
+    rag_chain = (
+        {"context": itemgetter("input") | retriever | format_docs, "input": itemgetter("input")}
+        | prompt
+        | model
+        | StrOutputParser()
+    )
+
+    user_query = messages[-1].content if messages else ""
+
+    try:
+        async for token in rag_chain.astream({"input": user_query}):
+            yield ChatStreamEvent(type="token", content=token)
+    except Exception as e:
+        yield ChatStreamEvent(type="error", content=str(e))
+        return
+
+    yield ChatStreamEvent(type="done", content="")

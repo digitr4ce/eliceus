@@ -24,3 +24,13 @@ export type ExtractionSaveSummary = {
   events_skipped: string[]
   relations_created: number
 }
+
+export interface ChatMessage {
+  role: "user" | "assistant" | "system"
+  content: string
+}
+
+export interface UseChatOptions {
+  collectionId: number | null
+  documentPartId?: number | null
+}

@@ -65,6 +65,22 @@ class Collection(SQLModel, table=True):
             server_default=sa.text("NULL"),
         ),
     )
+    embedding_provider: str = Field(
+        default="openai_compatible",
+        sa_column=sa.Column(sa.String(50), nullable=False, server_default="openai_compatible"),
+    )
+    encrypted_embedding_api_key: str = Field(
+        default="",
+        sa_column=sa.Column(sa.Text, nullable=False, server_default=""),
+    )
+    embedding_endpoint: str = Field(
+        default="",
+        sa_column=sa.Column(sa.Text, nullable=False, server_default=""),
+    )
+    embedding_model: str = Field(
+        default="text-embedding-3-small",
+        sa_column=sa.Column(sa.String(100), nullable=False, server_default="text-embedding-3-small"),
+    )
     created_at: datetime = Field(
         sa_column=sa.Column(
             sa.DateTime(timezone=True),

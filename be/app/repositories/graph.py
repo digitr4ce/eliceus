@@ -1,7 +1,9 @@
 from typing import Iterable
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
+from sqlalchemy.orm import selectinload
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models import Collection, Document, DocumentPart, Entity, Event, Span
 from app.repositories.age import exec_cypher, fetch_cypher
@@ -190,10 +192,10 @@ async def fetch_relations_for_collection(
 ) -> list[dict]:
     """Fetch user-created relation edges for a collection, excluding structural edges."""
     # Get all document IDs for this collection first (relational DB)
-    doc_result = await session.execute(
+    doc_result = await session.exec(
         select(Document.id).where(Document.collection_id == collection_id)
     )
-    doc_ids = [r[0] for r in doc_result.all()]
+    doc_ids = list(doc_result.all())
     if not doc_ids:
         return []
 
@@ -203,15 +205,15 @@ async def fetch_relations_for_collection(
         """
         MATCH (d:Document)-[:MENTIONS]->(e:Entity)
         WHERE d.id IN $doc_ids
-        RETURN e.id AS nid, e.label AS nlabel, 'Entity' AS ntype
+        RETURN {nid: e.id, nlabel: e.label, ntype: 'Entity'}
         UNION
         MATCH (ev:Event)-[:HAS_SPAN]->(d:Document)
         WHERE d.id IN $doc_ids
-        RETURN ev.id AS nid, ev.label AS nlabel, 'Event' AS ntype
+        RETURN {nid: ev.id, nlabel: ev.label, ntype: 'Event'}
         UNION
         MATCH (ev:Event)-[:OCCURS_IN]->(d:Document)
         WHERE d.id IN $doc_ids
-        RETURN ev.id AS nid, ev.label AS nlabel, 'Event' AS ntype
+        RETURN {nid: ev.id, nlabel: ev.label, ntype: 'Event'}
         """,
         {"doc_ids": doc_ids},
     )
@@ -219,10 +221,12 @@ async def fetch_relations_for_collection(
     node_labels = {}
     node_types = {}
     for row in nodes_raw:
-        if isinstance(row, dict) and row.get("nid") is not None:
-            node_ids.add(row["nid"])
-            node_labels[row["nid"]] = row.get("nlabel", "")
-            node_types[row["nid"]] = row.get("ntype", "")
+        if isinstance(row, dict):
+            nid = row.get("nid")
+            if nid is not None:
+                node_ids.add(nid)
+                node_labels[nid] = row.get("nlabel", "")
+                node_types[nid] = row.get("ntype", "")
 
     if not node_ids:
         return []
@@ -234,7 +238,7 @@ async def fetch_relations_for_collection(
         MATCH (a)-[r]->(b)
         WHERE a.id IN $node_ids AND b.id IN $node_ids
         AND NOT type(r) IN $structural
-        RETURN r, a, b
+        RETURN {r: r, a: a, b: b}
         """,
         {"node_ids": list(node_ids), "structural": list(_STRUCTURAL_EDGES)},
     )
@@ -316,7 +320,7 @@ async def fetch_full_graph(session: AsyncSession) -> dict[str, list]:
         (rel_ids_by_label.get("Collection", []), Collection, Collection.title),
     ]:
         if rel_ids:
-            for row in (await session.execute(select(model.id, col).where(model.id.in_(rel_ids)))).all():
+            for row in (await session.exec(select(model.id, col).where(model.id.in_(rel_ids)))).all():
                 label_map[row.id] = row[1] or ""
 
     nodes = []
@@ -355,34 +359,34 @@ async def fetch_filtered_graph(
 ) -> dict[str, list]:
     # Get document IDs in scope
     if document_id is not None:
-        doc_result = await session.execute(select(Document).where(Document.id == document_id))
-        doc = doc_result.scalar_one_or_none()
+        result = await session.exec(select(Document).where(Document.id == document_id))
+        doc = result.first()
         if not doc:
             return {"nodes": [], "edges": []}
         doc_ids = {document_id}
         coll_ids = {doc.collection_id}
     elif collection_id is not None:
         coll_ids = {collection_id}
-        doc_result = await session.execute(select(Document.id).where(Document.collection_id == collection_id))
-        doc_ids = {row[0] for row in doc_result.all()}
+        doc_result = await session.exec(select(Document.id).where(Document.collection_id == collection_id))
+        doc_ids = set(doc_result.all())
     else:
         return await fetch_full_graph(session)
 
     # Get entities and events in scope from relational DB (via spans)
-    part_result = await session.execute(
+    part_result = await session.exec(
         select(DocumentPart.id).where(DocumentPart.document_id.in_(doc_ids))
     )
-    part_ids = {row[0] for row in part_result.all()}
+    part_ids = set(part_result.all())
 
-    entity_result = await session.execute(
+    entity_result = await session.exec(
         select(Span.entity_id).where(Span.document_part_id.in_(part_ids)).where(Span.entity_id.isnot(None))
     )
-    entity_ids = {row[0] for row in entity_result.all()}
+    entity_ids = set(entity_result.all())
 
-    event_result = await session.execute(
+    event_result = await session.exec(
         select(Span.event_id).where(Span.document_part_id.in_(part_ids)).where(Span.event_id.isnot(None))
     )
-    event_ids = {row[0] for row in event_result.all()}
+    event_ids = set(event_result.all())
 
     # Get all node IDs for edge filtering
     all_node_ids = coll_ids | doc_ids | entity_ids | event_ids
@@ -412,7 +416,7 @@ async def fetch_filtered_graph(
         (list(coll_ids), Collection, Collection.title),
     ]:
         if rel_ids:
-            for row in (await session.execute(select(model.id, col).where(model.id.in_(rel_ids)))).all():
+            for row in (await session.exec(select(model.id, col).where(model.id.in_(rel_ids)))).all():
                 label_map[row.id] = row[1] or ""
 
     nodes = []
@@ -446,14 +450,14 @@ async def list_entities_for_document(
     entity_ids = [int(value) for value in rows if value is not None]
     if not entity_ids:
         return []
-    result = await session.execute(
+    result = await session.exec(
         select(Entity)
         .where(Entity.id.in_(entity_ids))
         .order_by(Entity.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 
 async def list_events_for_document(
@@ -474,14 +478,14 @@ async def list_events_for_document(
     event_ids = [int(value) for value in rows if value is not None]
     if not event_ids:
         return []
-    result = await session.execute(
+    result = await session.exec(
         select(Event)
         .where(Event.id.in_(event_ids))
         .order_by(Event.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 
 async def create_alias_of_edge(
@@ -554,14 +558,14 @@ async def list_entities_for_collection(
     entity_ids = [int(value) for value in rows if value is not None]
     if not entity_ids:
         return []
-    result = await session.execute(
+    result = await session.exec(
         select(Entity)
         .where(Entity.id.in_(entity_ids))
         .order_by(Entity.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 
 async def list_events_for_collection(
@@ -582,14 +586,14 @@ async def list_events_for_collection(
     event_ids = [int(value) for value in rows if value is not None]
     if not event_ids:
         return []
-    result = await session.execute(
+    result = await session.exec(
         select(Event)
         .where(Event.id.in_(event_ids))
         .order_by(Event.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return list(result.scalars().all())
+    return list(result.all())
 
 
 async def list_events_involving_entity(
@@ -610,11 +614,11 @@ async def list_events_involving_entity(
     event_ids = [int(value) for value in rows if value is not None]
     if not event_ids:
         return []
-    result = await session.execute(
+    result = await session.exec(
         select(Event)
         .where(Event.id.in_(event_ids))
         .order_by(Event.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return list(result.scalars().all())
+    return list(result.all())

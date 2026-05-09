@@ -1,12 +1,12 @@
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models import Event, Span
 
 # TODO: These are basically the same with the entity repo. Maybe extract somehow?
 async def get_event(session: AsyncSession, event_id: int) -> Event | None:
-    result = await session.execute(select(Event).where(Event.id == event_id))
-    return result.scalar_one_or_none()
+    result = await session.exec(select(Event).where(Event.id == event_id))
+    return result.first()
 
 
 async def update_event(
@@ -29,8 +29,8 @@ async def update_event(
 
 
 async def delete_event(session: AsyncSession, event: Event) -> None:
-    span_result = await session.execute(select(Span).where(Span.event_id == event.id))
-    spans = list(span_result.scalars().all())
+    result = await session.exec(select(Span).where(Span.event_id == event.id))
+    spans = list(result.all())
     for span in spans:
         await session.delete(span)
     await session.delete(event)

@@ -13,8 +13,10 @@ import type {
   CreateEntityFromSpanPayload,
   CreateEventFromSpanPayload,
   Document,
+  DocumentEmbeddingStatus,
   DocumentPart,
   DocumentWithParts,
+  EmbeddingStatus,
   Entity,
   Event,
   ExtractionResult,
@@ -22,6 +24,8 @@ import type {
   GraphExport,
   Link,
   LinkCreate,
+  PartEmbeddingStatus,
+  SemanticSearchResult,
   Span,
   UpdateCollectionPayload,
   UpdateDocumentPayload,
@@ -76,6 +80,14 @@ export const knowledgeQueryKeys = {
   partAnnotations: (partId: number) =>
     ["document-parts", partId, "annotations"] as const,
   graph: ["graph"] as const,
+  embeddingStatus: (collectionId: number) =>
+    ["collections", collectionId, "embeddings", "status"] as const,
+  documentEmbeddingStatus: (collectionId: number) =>
+    ["collections", collectionId, "embeddings", "documents"] as const,
+  partEmbeddingStatus: (collectionId: number, documentId: number) =>
+    ["collections", collectionId, "embeddings", "documents", documentId, "parts"] as const,
+  semanticSearch: (collectionId: number) =>
+    ["collections", collectionId, "semantic-search"] as const,
 }
 
 // TODO: Move these functions instead of where they are used, unless they are used in multiple areas.
@@ -1022,6 +1034,144 @@ export function useEntityEventsQuery(entityId: number | null) {
       return listEntityEvents(entityId)
     },
     enabled: entityId !== null,
+    retry: queryRetry,
+  })
+}
+
+export async function getEmbeddingStatus(
+  collectionId: number,
+): Promise<EmbeddingStatus> {
+  return fetchJson<EmbeddingStatus>(
+    `${API_URL}/collections/${collectionId}/embeddings/status`,
+  )
+}
+
+export function useEmbeddingStatusQuery(collectionId: number | null) {
+  return useQuery({
+    queryKey: collectionId === null
+      ? ["collections", "none", "embeddings", "status"]
+      : knowledgeQueryKeys.embeddingStatus(collectionId),
+    queryFn: () => {
+      if (collectionId === null) {
+        return Promise.resolve({ total: 0, embedded: 0, errored: 0, remaining: 0 } as EmbeddingStatus)
+      }
+      return getEmbeddingStatus(collectionId)
+    },
+    enabled: collectionId !== null,
+    retry: queryRetry,
+  })
+}
+
+interface GenerateEmbeddingsVars {
+  collectionId: number
+  documentIds?: number[] | null
+  partIds?: number[] | null
+}
+
+export function useGenerateEmbeddingsMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ collectionId, documentIds, partIds }: GenerateEmbeddingsVars) => {
+      const response = await fetch(`${API_URL}/collections/${collectionId}/embeddings/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          document_ids: documentIds ?? null,
+          part_ids: partIds ?? null,
+        }),
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        throw new Error(body?.detail ?? "Failed to generate embeddings")
+      }
+      return response.json() as Promise<{ processed: number; total: number; embedded: number; errored: number; remaining: number }>
+    },
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({
+        queryKey: knowledgeQueryKeys.embeddingStatus(vars.collectionId),
+      })
+    },
+    retry: mutationRetry,
+  })
+}
+
+interface SemanticSearchVars {
+  collectionId: number
+  query: string
+  topK?: number
+  documentId?: number | null
+}
+
+export function useSemanticSearchMutation() {
+  return useMutation({
+    mutationFn: async ({ collectionId, query, topK, documentId }: SemanticSearchVars) => {
+      const response = await fetch(`${API_URL}/collections/${collectionId}/semantic-search`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query,
+          top_k: topK ?? 5,
+          document_id: documentId ?? null,
+        }),
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        throw new Error(body?.detail ?? "Semantic search failed")
+      }
+      const data = await response.json() as { results: SemanticSearchResult[] }
+      return data.results
+    },
+    retry: mutationRetry,
+  })
+}
+
+export async function getDocumentEmbeddingStatus(
+  collectionId: number,
+): Promise<DocumentEmbeddingStatus[]> {
+  const response = await fetchJson<{ documents: DocumentEmbeddingStatus[] }>(
+    `${API_URL}/collections/${collectionId}/embeddings/documents`,
+  )
+  return response.documents
+}
+
+export function useDocumentEmbeddingStatusQuery(collectionId: number | null) {
+  return useQuery({
+    queryKey: collectionId === null
+      ? ["collections", "none", "embeddings", "documents"]
+      : knowledgeQueryKeys.documentEmbeddingStatus(collectionId),
+    queryFn: () => {
+      if (collectionId === null) {
+        return Promise.resolve([] as DocumentEmbeddingStatus[])
+      }
+      return getDocumentEmbeddingStatus(collectionId)
+    },
+    enabled: collectionId !== null,
+    retry: queryRetry,
+  })
+}
+
+export async function getPartEmbeddingStatus(
+  collectionId: number,
+  documentId: number,
+): Promise<PartEmbeddingStatus[]> {
+  const response = await fetchJson<{ parts: PartEmbeddingStatus[] }>(
+    `${API_URL}/collections/${collectionId}/embeddings/documents/${documentId}/parts`,
+  )
+  return response.parts
+}
+
+export function usePartEmbeddingStatusQuery(collectionId: number | null, documentId: number | null) {
+  return useQuery({
+    queryKey: collectionId === null || documentId === null
+      ? ["collections", "none", "embeddings", "documents", "none", "parts"]
+      : knowledgeQueryKeys.partEmbeddingStatus(collectionId, documentId),
+    queryFn: () => {
+      if (collectionId === null || documentId === null) {
+        return Promise.resolve([] as PartEmbeddingStatus[])
+      }
+      return getPartEmbeddingStatus(collectionId, documentId)
+    },
+    enabled: collectionId !== null && documentId !== null,
     retry: queryRetry,
   })
 }

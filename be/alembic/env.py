@@ -22,8 +22,8 @@ target_metadata = SQLModel.metadata
 
 def _render_item(type_, obj, autogen_context):
     if type_ == "type" and isinstance(obj, Vector):
-        autogen_context.imports.add("from app.models.types import Vector")
-        return f"Vector({obj.dimensions})", "ADD_IMPORT"
+        autogen_context.imports.add("from pgvector.sqlalchemy import Vector")
+        return f"Vector({obj.dim})", "ADD_IMPORT"
     return None
 
 

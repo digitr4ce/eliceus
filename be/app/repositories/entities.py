@@ -1,12 +1,12 @@
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models import Entity, Span
 
 
 async def get_entity(session: AsyncSession, entity_id: int) -> Entity | None:
-    result = await session.execute(select(Entity).where(Entity.id == entity_id))
-    return result.scalar_one_or_none()
+    result = await session.exec(select(Entity).where(Entity.id == entity_id))
+    return result.first()
 
 
 async def update_entity(
@@ -29,8 +29,8 @@ async def update_entity(
 
 
 async def delete_entity(session: AsyncSession, entity: Entity) -> None:
-    span_result = await session.execute(select(Span).where(Span.entity_id == entity.id))
-    spans = list(span_result.scalars().all())
+    result = await session.exec(select(Span).where(Span.entity_id == entity.id))
+    spans = list(result.all())
     for span in spans:
         await session.delete(span)
     await session.delete(entity)

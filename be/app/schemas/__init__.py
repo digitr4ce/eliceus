@@ -1,4 +1,18 @@
+from app.schemas.embedding import (
+    DocumentEmbeddingStatus,
+    DocumentEmbeddingStatusResponse,
+    EmbeddingStatusResponse,
+    GenerateEmbeddingsRequest,
+    GenerateEmbeddingsResponse,
+    PartEmbeddingStatus,
+    PartEmbeddingStatusResponse,
+    SemanticSearchRequest,
+    SemanticSearchResponse,
+    SemanticSearchResult,
+)
 from app.schemas.ai import (
+    ChatRequest,
+    ChatStreamEvent,
     ExtractionRequest,
     ExtractionResponse,
     ExtractionStreamEvent,

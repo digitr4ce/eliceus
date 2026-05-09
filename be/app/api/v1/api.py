@@ -5,6 +5,7 @@ from app.api.v1.endpoints import (
     collections,
     document_parts,
     documents,
+    embeddings,
     entities,
     events,
     graph,
@@ -22,3 +23,4 @@ api_router.include_router(events.router)
 api_router.include_router(links.router)
 api_router.include_router(graph.router)
 api_router.include_router(annotations.router)
+api_router.include_router(embeddings.router)
