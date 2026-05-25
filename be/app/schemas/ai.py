@@ -71,6 +71,7 @@ class SaveExtractionResponse(BaseModel):
     events_created: int
     events_skipped: list[str]
     relations_created: int
+    relations_skipped: list[str] = []
 
 
 class ChatMessage(BaseModel):

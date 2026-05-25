@@ -41,6 +41,8 @@ async def create_event(payload: EventFromSpanCreate, session: SessionDep) -> Eve
             type=payload.type,
             properties=payload.properties,
             embedding=payload.embedding,
+            from_entity_id=payload.from_entity_id,
+            to_entity_id=payload.to_entity_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

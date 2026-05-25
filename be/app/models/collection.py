@@ -65,6 +65,19 @@ class Collection(SQLModel, table=True):
             server_default=sa.text("NULL"),
         ),
     )
+    relation_type_colors: Optional[dict] = Field(
+        default=None,
+        sa_column=sa.Column("relation_type_colors", postgresql.JSONB, nullable=True),
+    )
+    relation_border_color: Optional[str] = Field(
+        default=None,
+        sa_column=sa.Column(
+            "relation_border_color",
+            sa.String(7),
+            nullable=True,
+            server_default=sa.text("NULL"),
+        ),
+    )
     embedding_provider: str = Field(
         default="openai_compatible",
         sa_column=sa.Column(sa.String(50), nullable=False, server_default="openai_compatible"),

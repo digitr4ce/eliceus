@@ -52,7 +52,7 @@ Root `.env` (copy from `env.example`):
 | `DATABASE_PORT` | `5432` | Database port |
 | `DATABASE_USER` | `admin` | Database user |
 | `DATABASE_PASSWORD` | `admin` | Database password |
-| `DATABASE_NAME` | `projman` | Database name (not `eliceus`) |
+| `DATABASE_NAME` | `eliceus` | Database name (not `projman`) |
 | `DB_EXTERNAL_PORT` | `5432` | Host port for DB container |
 | `API_PORT` | `8000` | Backend internal port |
 | `HOST_PORT` | `8000` | Backend host port |
@@ -64,10 +64,11 @@ Root `.env` (copy from `env.example`):
 **Collection** (top-level) → **Documents** → **DocumentParts** → **Spans**
 
 - Collections group documents and hold AI provider config (provider, encrypted API key, endpoint, model, entity/event types, instructions, prompt template).
-- Collections also hold `entity_type_colors` (JSONB) — a mapping of entity and event type names to hex colors for highlight rendering.
+- Collections also hold `entity_type_colors`, `relation_type_colors` (JSONB) — mappings of type names to hex colors for highlight rendering. Also `entity_border_color`, `event_border_color`, `relation_border_color` for global border overrides.
 - Documents belong to a collection (`collection_id` FK). No `body` field — text lives in DocumentParts.
 - DocumentParts have `position` (integer ordering) and `body` (text content). Belong to a document.
 - Spans reference a `document_part_id` and optionally an `entity_id` or `event_id` FK (no cross-part spans).
+- Spans also have a `relation_info` JSONB column that stores relation metadata (`{from_id, from_type, to_id, to_type, relation}`) when the span represents a relation annotation in the document text.
 - Entities and Events are collection-scoped but viewable per-document.
 
 ## API Routes (Backend)
@@ -135,7 +136,8 @@ Root `.env` (copy from `env.example`):
 ### Links (`/links`)
 | Method | Route | Description |
 |---|---|---|
-| `POST` | `/links` | Create link (edge) between nodes (204) |
+| `POST` | `/links` | Create link (edge) between nodes + optional relation span (204) |
+| `GET` | `/links/collections/{collection_id}` | List relations for a collection |
 | `DELETE` | `/links` | Delete link by type/id/relation (204) |
 
 ### Graph (`/graph`)
@@ -179,15 +181,16 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 <!-- TODO: Get rid of backward compatibility. -->
 - **Field components**: Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field.tsx` for form field layout. The older `FormField`/`FormGrid` from `form-field.tsx` remain for backward compatibility.
 - Main screen lives in `fe/src/pages/Dashboard.tsx`.
-- **GraphView** (`components/GraphView.tsx`): React Flow visualization with collection/document filtering (via query params on `/graph` endpoint), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Filter controls are toggled via a Filter button and include Select dropdowns for collection and document. A "Clear" button resets filters. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. **KNOWN ISSUE**: Graph visualization is broken — full and filtered views show incorrect cross-collection connections. See TODO.md.
+- **GraphView** (`components/GraphView.tsx`): React Flow visualization with collection/document filtering (via query params on `/graph` endpoint), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Nodes use type-prefixed IDs (`Entity-3`, `Event-3`) from the backend to avoid ID collisions. User-created relation edges are colored by relation type with thicker strokes and labels; structural edges (`MENTIONS`, `INVOLVES`, etc.) are dimmed gray with no labels. Receives `relationTypeColors` from Dashboard for edge coloring. Backend uses a single `fetch_graph` function scoped by `collection_id`/`document_id` that fetches all AGE nodes, builds an `age_to_rel_id` mapping, converts edge endpoints, and filters by type-specific scoped ID sets.
 - **GraphDetailPanel** (`components/dashboard/GraphDetailPanel/`): Right-side slide-out panel showing node type badge (Document/Entity/Event with color-coded icons), display text, type badge (for entities/events), properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete). Uses `SectionHeader`, `Badge`, `Separator`, and `Button` components. Node type config lives in `constants.ts`.
 - Text selection handled by custom `useSelection` hook (`hooks/useSelection.ts`).
 - AI extraction handled by `useAIExtraction` hook (`hooks/useAIExtraction.ts`) — calls backend extraction endpoint.
 - AI extraction streaming handled by `useExtractionStream` hook (`hooks/useExtractionStream.ts`) — SSE streaming with LLM debug panel.
-- **SpanHighlight** (`components/dashboard/SpanHighlight/`): Renders document text with colored `<mark>` elements for entity/event annotations. Uses `resolveSegments()` sweep-line algorithm in `utils.ts` to split text into segments (handles nested/overlapping spans with identical start offsets). Overlapping spans use gradient blending with a `Layers` icon badge and popover with clickable pill buttons to switch between annotations. Color logic in `lib/colors.ts` and `SpanHighlight/constants.ts`. All span components accept `SidebarNavigationHandler` callback for sidebar navigation.
-- **EntityMark**: Colored `<mark>` with click-to-open Popover (not hover) showing entity label, type (colored badge), span text and offsets, alias/coreference info, and inline edit forms for entity label/type and span offsets. Nickname entities show "Refers to: **MainEntity**" with unlink button. Main entities show "Aliases: She, her" list. "Make alias of…" entity picker creates ALIAS_OF edges. Popover has explicit `X` close button.
-- **EventMark**: Dashed underline `<mark>` with click-to-open Popover showing event label, type, span text and offsets. Popover has explicit `X` close button.
-- **UXConfigPanel** (`components/dashboard/UXConfigPanel/UXConfigPanel.tsx`): Dedicated panel for entity and event type color configuration (moved out of `AIConfigPanel`). Computes missing colors on mount using `generateColorForType()` (deterministic hash from curated 25-color palette in `lib/colors.ts`). Priority: existing custom → hardcoded default → auto-generated. Colors are auto-saved immediately via `onUpdate`. Reset button falls back to auto-generated or default color. Uses `key={collection.id}` pattern for clean re-mount on collection change. Derives types from both `collection.entity_types`/`event_types` AND actual entity/event types in the database (via `entities` and `events` props), so manually created types like "Meeting" always appear.
+- **SpanHighlight** (`components/dashboard/SpanHighlight/`): Renders document text with colored `<mark>` elements for entity/event/relation annotations. Uses `resolveSegments()` in `utils.ts` which does three independent passes over all annotation boundaries (entity, event, relation), so overlapping spans of different types are never collapsed. Each entity/event/relation span renders as its own `<EntityMark>`/`<EventMark>`/`<RelationMark>` when standing alone. When 2+ annotation types overlap at the same position, `<AnnotatedSpan>` renders an `inline-grid` overlay with decoration spans for borders/backgrounds and a single visible text layer. Overlaps show a `Layers` badge and popover listing all overlapping annotations as clickable pills that drill into individual hover panels. Type filter toggles (Entity/Event/Relation) above the text area let users show/hide specific annotation types. Color logic in `lib/colors.ts` and `SpanHighlight/constants.ts`. All span components accept `SidebarNavigationHandler` callback for sidebar navigation.
+- **EntityMark**: Colored `<mark>` with click-to-open Popover (not hover) showing entity label, type (colored badge), span text and offsets, alias/coreference info, and inline edit forms for entity label/type/properties and span offsets. Nickname entities show "Refers to: **MainEntity**" with unlink button. Main entities show "Aliases: She, her" list. "Make alias of…" entity picker creates ALIAS_OF edges.
+- **EventMark**: Dashed underline `<mark>` with click-to-open Popover showing event label, type, span text and offsets, and inline edit forms for event label/type/properties and span offsets.
+- **RelationMark**: Thick underline `<mark>` with click-to-open Popover (`RelationHoverPanel`) showing relation type (colored badge from `relation_type_colors`), source→target entity/event labels, span text and offsets. Relations are stored as `Span` rows with `relation_info` JSONB, created when the user selects text and uses the Relation option in the selection menu. Relation spans can overlap with entity/event spans.
+- **UXConfigPanel** (`components/dashboard/UXConfigPanel/UXConfigPanel.tsx`): Dedicated panel for entity, event, and relation type color configuration. Computes missing colors on mount using `generateColorForType()`. Priority: existing custom → hardcoded default → auto-generated. Colors auto-saved immediately via `onUpdate`. Has sections for Entity Type Colors, Event Type Colors, Relation Type Colors, and Border Colors (entity/event/relation global overrides). Receives `entities`, `events`, and `links` props to derive all type names. Relation colors stored in `collection.relation_type_colors` JSONB, border color in `collection.relation_border_color`.
 - **Auto-type registration**: Creating or updating an entity/event automatically adds its type to the collection's `entity_types`/`event_types` arrays (backend: `knowledge._ensure_type_on_collection`). This keeps the collection's type lists in sync with actual usage.
 - **SidebarPanel** uses a Select dropdown (not tabs) to switch between "Nodes & Edges", "AI Config", "UX Config", and "Prompts" views.
 - **ChatWidget** (`components/dashboard/ChatWidget/ChatWidget.tsx`): Floating chat bubble (bottom-right) that expands into a card with message history and input. Always visible. Shows collection name in title. Uses `useChat` hook (`hooks/useChat.ts`) for SSE streaming. Supports collection/document/part scoping via Select dropdowns. Local scope state initializes from props but stays independent — user's chat scope selection won't be overridden when navigating the main view.
@@ -231,15 +234,15 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - Graph operations in `repositories/graph.py` use AGE Cypher queries (collection-scoped)
 - Entity/Event CRUD in `repositories/entities.py` and `repositories/events.py`
 - Span annotations fetched via `repositories/spans.py` — `list_annotations_for_document()` and `list_annotations_for_document_part()` join spans with entities/events
-- Span model has `entity_id` and `event_id` nullable FKs — set when creating entities/events from spans
-- Graph edges: `MENTIONS` (Document→Entity), `OCCURS_IN` (Event→Document), `INVOLVES` (Event→Entity), `HAS_SPAN` (Event→Document with offset metadata), `ALIAS_OF` (Entity→Entity, nickname→main)
+- Span model has `entity_id` and `event_id` nullable FKs — set when creating entities/events from spans. Also has `relation_info` JSONB for relation span metadata.
+- Graph edges: `MENTIONS` (Document→Entity), `OCCURS_IN` (Event→Document), `INVOLVES` (Event→Entity), `HAS_SPAN` (Event→Document with offset metadata), `ALIAS_OF` (Entity→Entity, nickname→main), plus user-created relation edges (any label matching `^[A-Z_][A-Z0-9_]*$`)
 - `metadata` column on `Collection` is stored as `metadata_` in SQLModel (SQLAlchemy reserved word). A `field_validator` in `CollectionRead` handles the alias.
-- `entity_type_colors` column on `Collection` stores a JSONB map of type→hex color for annotation highlighting.
+- `entity_type_colors`, `relation_type_colors` columns on `Collection` store JSONB maps of type→hex color for annotation highlighting. `entity_border_color`, `event_border_color`, `relation_border_color` store global border overrides.
 <!-- TODO: N+1 issue? -->
 - Async SQLAlchemy can't lazy-load relationships — use `selectinload()` (e.g., `selectinload(Document.parts)`) when fetching documents with parts.
 - API key encryption uses Fernet (`core/crypto.py`): `encrypt_api_key()`, `decrypt_api_key()`, `mask_api_key()`.
 - `ENCRYPTION_KEY` env var is required — configured in Docker Compose and `env.example`.
-- **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` accept and persist these. `fetch_filtered_graph` uses relational DB (via spans → document_parts → documents) for scoping nodes, then filters AGE edges to only those connecting in-scope nodes. AGE internal int64 IDs are remapped to relational IDs in the response. **KNOWN ISSUE**: Graph filtering and visualization are broken — cross-collection connections appear incorrectly. `fetch_filtered_graph` uses relational DB for scoping but AGE edge IDs don't reliably map to relational IDs. See TODO.md.
+- **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` accept and persist these. A single `fetch_graph` function handles both filtered and unfiltered queries: fetches all AGE nodes to build an `age_to_rel_id` mapping, converts edge endpoints, filters by type-specific scoped ID sets from the relational DB. Node IDs are prefixed by type (e.g., `Entity-3`, `Event-3`) to avoid collisions between entity/event/document sequences. `exec_cypher` must call `.all()` to consume results — AGE writes silently fail otherwise.
 
 ## Migrations
 

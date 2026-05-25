@@ -10,7 +10,8 @@ from app.schemas.common import (
 
 
 class EventFromSpanCreate(FromSpanCreate, OptionalKnowledgeNodeCreate):
-    pass
+    from_entity_id: int | None = None
+    to_entity_id: int | None = None
 
 
 class EventUpdate(BaseModel):

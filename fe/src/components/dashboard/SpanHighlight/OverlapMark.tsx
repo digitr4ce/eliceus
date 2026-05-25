@@ -2,7 +2,7 @@ import { useState } from "react"
 
 import { Layers } from "lucide-react"
 
-import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
+import type { Annotation, Entity, Event, SidebarNavigationHandler } from "@/types"
 import {
   Popover,
   PopoverContent,
@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { SectionHeader } from "@/components/ui/section-header"
 import { EntityHoverPanel } from "./EntityHoverPanel"
 import { EventHoverPanel } from "./EventHoverPanel"
+import { RelationHoverPanel } from "./RelationHoverPanel"
 
 type OverlapMarkProps = {
   content: string
@@ -19,12 +20,23 @@ type OverlapMarkProps = {
   colors: string[]
   entityBorderColor: string | null
   eventBorderColor: string | null
+  relationTypeColors: Record<string, string> | null
   entities: Entity[]
-  onClick?: (annotation: Annotation) => void
+  events: Event[]
   onShowInSidebar: SidebarNavigationHandler
 }
 
-export function OverlapMark({ content, annotations, colors, entityBorderColor, eventBorderColor, entities, onShowInSidebar }: OverlapMarkProps) {
+export function OverlapMark({
+  content,
+  annotations,
+  colors,
+  entityBorderColor,
+  eventBorderColor,
+  relationTypeColors,
+  entities,
+  events,
+  onShowInSidebar,
+}: OverlapMarkProps) {
   const [open, setOpen] = useState(false)
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
 
@@ -32,14 +44,13 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
   const activeColor = activeIdx !== null ? colors[activeIdx] : colors[0]
 
   const hasEntity = annotations.some((a) => a.entity !== null)
-  const activeIsEntity = active?.entity !== null
 
   let borderStyle: string
-  if (activeIdx !== null) {
-    const borderColor = activeIsEntity
-      ? (entityBorderColor ?? activeColor)
-      : (eventBorderColor ?? activeColor)
-    borderStyle = `2px ${activeIsEntity ? "solid" : "dashed"} ${borderColor}`
+  // TODO: This sitll seems rather complex for what it does. Simplify.
+  if (active && (active.entity || active.relation_info)) {
+    borderStyle = `2px solid ${entityBorderColor ?? activeColor}`
+  } else if (active) {
+    borderStyle = `2px dashed ${eventBorderColor ?? activeColor}`
   } else if (hasEntity) {
     borderStyle = `2px solid ${entityBorderColor ?? colors[0]}`
   } else {
@@ -71,13 +82,16 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
       <PopoverContent className="w-72 p-3" align="start" sideOffset={6}>
         {active === null ? (
           <div className="space-y-2">
-            <SectionHeader>
-              Overlapping Annotations ({annotations.length})
-            </SectionHeader>
+            <SectionHeader>Overlapping ({annotations.length})</SectionHeader>
             <div className="flex gap-1 flex-wrap">
               {annotations.map((ann, i) => {
                 const c = colors[i]
-                const label = ann.entity?.label ?? ann.event?.label ?? ann.text.slice(0, 30)
+                const label =
+                  ann.entity?.label ??
+                  ann.event?.label ??
+                  (ann.relation_info
+                    ? String((ann.relation_info as Record<string, unknown>).relation ?? "Relation")
+                    : ann.text.slice(0, 30))
                 const type = ann.entity?.type ?? ann.event?.type ?? ""
                 return (
                   <Badge
@@ -87,7 +101,7 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
                     style={{ backgroundColor: `${c}30`, color: c }}
                   >
                     <button onClick={() => setActiveIdx(i)}>
-                      {label}{type && ` (${type})`}
+                      {label}{type ? ` (${type})` : ""}
                     </button>
                   </Badge>
                 )
@@ -102,7 +116,7 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
             >
               ← Back to all
             </button>
-            {active.entity ? (
+            {active?.entity ? (
               <EntityHoverPanel
                 annotation={active}
                 color={activeColor}
@@ -110,10 +124,20 @@ export function OverlapMark({ content, annotations, colors, entityBorderColor, e
                 onClose={() => setOpen(false)}
                 onShowInSidebar={onShowInSidebar}
               />
-            ) : active.event ? (
+            ) : active?.event ? (
               <EventHoverPanel
                 annotation={active}
                 color={activeColor}
+                onClose={() => setOpen(false)}
+                onShowInSidebar={onShowInSidebar}
+              />
+            ) : active?.relation_info ? (
+              <RelationHoverPanel
+                annotation={active}
+                color={activeColor}
+                entities={entities}
+                events={events}
+                relationTypeColors={relationTypeColors}
                 onClose={() => setOpen(false)}
                 onShowInSidebar={onShowInSidebar}
               />

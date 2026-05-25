@@ -20,6 +20,10 @@ async def create_link(payload: LinkCreate, session: SessionDep) -> None:
             to_type=payload.to_type,
             to_id=payload.to_id,
             relation=payload.relation,
+            document_part_id=payload.document_part_id,
+            start_offset=payload.start_offset,
+            end_offset=payload.end_offset,
+            text=payload.text,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

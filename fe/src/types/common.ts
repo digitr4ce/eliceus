@@ -36,4 +36,9 @@ export type KnowledgeNode = {
 export type CreateKnowledgeNodeFromSpanPayload = FromSpanSelection &
   OptionalKnowledgeNodeAttributes
 
+export type CreateEventFromSpanPayload = CreateKnowledgeNodeFromSpanPayload & {
+  from_entity_id?: number
+  to_entity_id?: number
+}
+
 export type SidebarNavigationHandler = (itemType: SidebarItemType, itemId: number) => void

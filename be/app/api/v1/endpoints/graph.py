@@ -11,7 +11,7 @@ async def get_full_graph(
     collection_id: int | None = Query(None),
     document_id: int | None = Query(None),
 ) -> GraphExportModel:
-    graph_data = await graph_repo.fetch_filtered_graph(
+    graph_data = await graph_repo.fetch_graph(
         session, collection_id=collection_id, document_id=document_id
     )
     return GraphExportModel.model_validate(graph_data)

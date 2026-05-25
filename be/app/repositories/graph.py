@@ -151,15 +151,18 @@ async def create_relation(
     to_id: int,
     relation: str,
 ) -> None:
-    await exec_cypher(
+    result = await fetch_cypher(
         session,
         f"""
         MATCH (a:{from_label} {{id: $from_id}})
         MATCH (b:{to_label} {{id: $to_id}})
         MERGE (a)-[:{relation}]->(b)
+        RETURN a
         """,
         {"from_id": from_id, "to_id": to_id},
     )
+    if not result:
+        raise ValueError(f"Source ({from_label} #{from_id}) or target ({to_label} #{to_id}) not found in graph.")
 
 
 async def delete_relation(
@@ -191,7 +194,7 @@ async def fetch_relations_for_collection(
     collection_id: int,
 ) -> list[dict]:
     """Fetch user-created relation edges for a collection, excluding structural edges."""
-    # Get all document IDs for this collection first (relational DB)
+    # Get all document IDs for this collection (relational DB)
     doc_result = await session.exec(
         select(Document.id).where(Document.collection_id == collection_id)
     )
@@ -199,82 +202,104 @@ async def fetch_relations_for_collection(
     if not doc_ids:
         return []
 
-    # Get all entity IDs (via MENTIONS) and event IDs (via HAS_SPAN or OCCURS_IN) for these documents
-    nodes_raw = await fetch_cypher(
-        session,
-        """
-        MATCH (d:Document)-[:MENTIONS]->(e:Entity)
-        WHERE d.id IN $doc_ids
-        RETURN {nid: e.id, nlabel: e.label, ntype: 'Entity'}
-        UNION
-        MATCH (ev:Event)-[:HAS_SPAN]->(d:Document)
-        WHERE d.id IN $doc_ids
-        RETURN {nid: ev.id, nlabel: ev.label, ntype: 'Event'}
-        UNION
-        MATCH (ev:Event)-[:OCCURS_IN]->(d:Document)
-        WHERE d.id IN $doc_ids
-        RETURN {nid: ev.id, nlabel: ev.label, ntype: 'Event'}
-        """,
-        {"doc_ids": doc_ids},
+    # Get all part IDs for these documents (relational DB)
+    part_id_result = await session.exec(
+        select(DocumentPart.id).where(DocumentPart.document_id.in_(doc_ids))
     )
-    node_ids = set()
-    node_labels = {}
-    node_types = {}
-    for row in nodes_raw:
-        if isinstance(row, dict):
-            nid = row.get("nid")
-            if nid is not None:
-                node_ids.add(nid)
-                node_labels[nid] = row.get("nlabel", "")
-                node_types[nid] = row.get("ntype", "")
+    part_ids = list(part_id_result.all())
+    if not part_ids:
+        return []
 
+    # Get all entity and event IDs from spans in this collection (relational DB)
+    span_result = await session.exec(
+        select(Span.entity_id, Span.event_id).where(
+            Span.document_part_id.in_(part_ids),
+            Span.entity_id.isnot(None) | Span.event_id.isnot(None),
+        )
+    )
+    node_ids: set[int] = set()
+    for row in span_result.all():
+        if row[0] is not None:
+            node_ids.add(row[0])
+        if row[1] is not None:
+            node_ids.add(row[1])
     if not node_ids:
         return []
 
-    # Fetch all edges between these nodes, excluding structural ones
-    edges_raw = await fetch_cypher(
-        session,
-        """
-        MATCH (a)-[r]->(b)
-        WHERE a.id IN $node_ids AND b.id IN $node_ids
-        AND NOT type(r) IN $structural
-        RETURN {r: r, a: a, b: b}
-        """,
-        {"node_ids": list(node_ids), "structural": list(_STRUCTURAL_EDGES)},
+    entity_result = await session.exec(
+        select(Entity.id, Entity.label).where(Entity.id.in_(node_ids))
     )
+    entity_label_map: dict[int, str] = {row[0]: row[1] or "" for row in entity_result.all()}
+    event_result = await session.exec(
+        select(Event.id, Event.label).where(Event.id.in_(node_ids))
+    )
+    event_label_map: dict[int, str] = {row[0]: row[1] or "" for row in event_result.all()}
+
+    # Fetch ALL nodes and edges from AGE, then filter in Python.
+    # TODO: Learn cypher queries and improve this
+    nodes_raw = await fetch_cypher(session, "MATCH (n) RETURN n")
+    edges_raw = await fetch_cypher(session, "MATCH ()-[r]->() RETURN r")
+
+    age_to_rel: dict[int, int] = {}
+    # TODO: Why do we need the type commented here?
+    node_info: dict[str, dict[int, dict]] = {}  # type → rel_id → {type, label}
+    for n in nodes_raw:
+        if not isinstance(n, dict):
+            continue
+        props = n.get("properties", {}) or {}
+        rel_id = props.get("id")
+        if rel_id is not None:
+            node_type = n.get("label", "")
+            age_to_rel[n["id"]] = rel_id
+            info = node_info.setdefault(node_type, {})
+            info[rel_id] = {
+                "type": node_type,
+                "label": props.get("label") or props.get("title") or "",
+            }
 
     results = []
     seen = set()
-    for item in edges_raw:
-        if not isinstance(item, dict):
-            continue
-        edge = item.get("r")
-        if not edge or not isinstance(edge, dict):
+    for edge in edges_raw:
+        if not isinstance(edge, dict):
             continue
         rel_type = edge.get("label", "")
         if not rel_type or rel_type in _STRUCTURAL_EDGES:
             continue
-        start_node = item.get("a")
-        end_node = item.get("b")
-        if not start_node or not end_node:
+        start_rel_id = age_to_rel.get(edge.get("start_id"))
+        end_rel_id = age_to_rel.get(edge.get("end_id"))
+        if start_rel_id is None or end_rel_id is None:
             continue
-        start_props = start_node.get("properties", {}) or {}
-        end_props = end_node.get("properties", {}) or {}
-        edge_key = (start_props.get("id"), end_props.get("id"), rel_type)
+        if start_rel_id not in node_ids or end_rel_id not in node_ids:
+            continue
+        edge_key = (start_rel_id, end_rel_id, rel_type)
         if edge_key in seen:
             continue
         seen.add(edge_key)
+
+        def _resolve_label(rel_id: int) -> str:
+            for info_map in (node_info.get("Entity", {}), node_info.get("Event", {})):
+                lbl = info_map.get(rel_id, {}).get("label")
+                if lbl:
+                    return lbl
+            return entity_label_map.get(rel_id) or event_label_map.get(rel_id) or ""
+
+        def _resolve_type(rel_id: int) -> str:
+            for info_map in (node_info.get("Entity", {}), node_info.get("Event", {})):
+                if rel_id in info_map:
+                    return info_map[rel_id].get("type", "")
+            return ""
+
         results.append({
-            "from_type": start_node.get("label", ""),
-            "from_id": start_props.get("id"),
-            "from_label": start_props.get("label") or start_props.get("title") or node_labels.get(start_props.get("id"), ""),
-            "to_type": end_node.get("label", ""),
-            "to_id": end_props.get("id"),
-            "to_label": end_props.get("label") or end_props.get("title") or node_labels.get(end_props.get("id"), ""),
+            "from_type": _resolve_type(start_rel_id),
+            "from_id": start_rel_id,
+            "from_label": _resolve_label(start_rel_id),
+            "to_type": _resolve_type(end_rel_id),
+            "to_id": end_rel_id,
+            "to_label": _resolve_label(end_rel_id),
             "relation": rel_type,
         })
 
-    return [r for r in results if r["from_id"] is not None and r["to_id"] is not None]
+    return results
 
 
 async def get_entity_ids_for_spans(
@@ -295,35 +320,79 @@ async def get_entity_ids_for_spans(
     )
     return [int(value) for value in rows if value is not None]
 
+# TODO: This is really formulaic. Simplify.
+def _in_scope(
+    label_type: str,
+    rel_id: int,
+    coll_ids: set[int] | None,
+    doc_ids: set[int] | None,
+    entity_ids: set[int] | None,
+    event_ids: set[int] | None,
+) -> bool:
+    if label_type == "Collection":
+        return coll_ids is not None and rel_id in coll_ids
+    if label_type == "Document":
+        return doc_ids is not None and rel_id in doc_ids
+    if label_type == "Entity":
+        return entity_ids is not None and rel_id in entity_ids
+    if label_type == "Event":
+        return event_ids is not None and rel_id in event_ids
+    return True
 
-async def fetch_full_graph(session: AsyncSession) -> dict[str, list]:
+# TODO: Simplify this logic
+async def fetch_graph(
+    session: AsyncSession,
+    collection_id: int | None = None,
+    document_id: int | None = None,
+) -> dict[str, list]:
+    """Fetch graph nodes and edges, optionally scoped to a collection or document."""
+    if document_id is not None:
+        doc = (await session.exec(select(Document).where(Document.id == document_id))).first()
+        if not doc:
+            return {"nodes": [], "edges": []}
+        scoped_doc_ids = {document_id}
+        scoped_coll_ids = {doc.collection_id}
+    elif collection_id is not None:
+        scoped_coll_ids = {collection_id}
+        scoped_doc_ids = set(
+            (await session.exec(
+                select(Document.id).where(Document.collection_id == collection_id)
+            )).all()
+        )
+    else:
+        scoped_doc_ids = None
+        scoped_coll_ids = None
+
+    if scoped_doc_ids is not None:
+        scoped_part_ids = set(
+            (await session.exec(
+                select(DocumentPart.id).where(DocumentPart.document_id.in_(scoped_doc_ids))
+            )).all()
+        )
+        scoped_entity_ids = set(
+            (await session.exec(
+                select(Span.entity_id)
+                .where(Span.document_part_id.in_(scoped_part_ids))
+                .where(Span.entity_id.isnot(None))
+            )).all()
+        )
+        scoped_event_ids = set(
+            (await session.exec(
+                select(Span.event_id)
+                .where(Span.document_part_id.in_(scoped_part_ids))
+                .where(Span.event_id.isnot(None))
+            )).all()
+        )
+        scoped_node_ids = scoped_coll_ids | scoped_doc_ids | scoped_entity_ids | scoped_event_ids
+    else:
+        scoped_node_ids = None
+
     nodes_raw = await fetch_cypher(session, "MATCH (n) RETURN n")
-    edges_raw = await fetch_cypher(session, "MATCH ()-[r]->() RETURN r")
-
-    # AGE returns internal graph IDs as n["id"]; the relational ID is in n["properties"]["id"]
     age_to_rel_id: dict[int, int] = {}
-    rel_ids_by_label: dict[str, list[int]] = {}
+    # TODO: Add better types here
+    age_to_type: dict[int, str] = {}   # age internal id → type label
+    nodes_list: list[dict] = []        # node dicts keyed by "Entity-3" style ID
 
-    for n in nodes_raw:
-        if isinstance(n, dict):
-            props = n.get("properties", {}) or {}
-            rel_id = props.get("id")
-            if rel_id is not None:
-                age_to_rel_id[n["id"]] = rel_id
-                rel_ids_by_label.setdefault(n["label"], []).append(rel_id)
-
-    label_map: dict[int, str] = {}
-    for rel_ids, model, col in [
-        (rel_ids_by_label.get("Entity", []), Entity, Entity.label),
-        (rel_ids_by_label.get("Event", []), Event, Event.label),
-        (rel_ids_by_label.get("Document", []), Document, Document.title),
-        (rel_ids_by_label.get("Collection", []), Collection, Collection.title),
-    ]:
-        if rel_ids:
-            for row in (await session.exec(select(model.id, col).where(model.id.in_(rel_ids)))).all():
-                label_map[row.id] = row[1] or ""
-
-    nodes = []
     for n in nodes_raw:
         if not isinstance(n, dict):
             continue
@@ -331,103 +400,79 @@ async def fetch_full_graph(session: AsyncSession) -> dict[str, list]:
         rel_id = props.get("id")
         if rel_id is None:
             continue
-        nodes.append({
-            "id": rel_id,
-            "label": n["label"],
-            "text": props.get("title") or props.get("label") or label_map.get(rel_id) or None,
+        label_type = n.get("label", "")
+        node_id = f"{label_type}-{rel_id}"
+        age_to_rel_id[n["id"]] = rel_id
+        age_to_type[n["id"]] = label_type
+        nodes_list.append({
+            "id": node_id,
+            "label": label_type,
+            "text": props.get("label") or props.get("title"),
             "properties": props,
         })
 
-    edges = []
-    for e in edges_raw:
-        if isinstance(e, dict):
-            edges.append({
-                "id": e["id"],
-                "label": e["label"],
-                "start_id": age_to_rel_id.get(e["start_id"], e["start_id"]),
-                "end_id": age_to_rel_id.get(e["end_id"], e["end_id"]),
-                "properties": e.get("properties", {}),
-            })
+    # Gather all unique (label_type, rel_id) combos for label lookup
+    all_ids_by_type: dict[str, list[int]] = {}
+    for n in nodes_list:
+        all_ids_by_type.setdefault(n["label"], []).append(int(n["id"].split("-", 1)[1]))
 
-    return {"nodes": nodes, "edges": edges}
+    label_map: dict[int, str] = {}
+    for model_type, model, col in [
+        ("Entity", Entity, Entity.label),
+        ("Event", Event, Event.label),
+        ("Document", Document, Document.title),
+        ("Collection", Collection, Collection.title),
+    ]:
+        ids = all_ids_by_type.get(model_type, [])
+        if ids:
+            for row in (await session.exec(select(model.id, col).where(model.id.in_(ids)))).all():
+                if row[1]:
+                    label_map[row.id] = row[1]
 
+    nodes = []
+    for n in nodes_list:
+        rel_id = int(n["id"].rsplit("-", 1)[1])
+        if scoped_node_ids is not None:
+            lt = n["label"]
+            # TODO: Formulaic, again.
+            if lt == "Collection" and rel_id not in scoped_coll_ids:
+                continue
+            if lt == "Document" and rel_id not in scoped_doc_ids:
+                continue
+            if lt == "Entity" and rel_id not in scoped_entity_ids:
+                continue
+            if lt == "Event" and rel_id not in scoped_event_ids:
+                continue
+        nodes.append({
+            "id": n["id"],
+            "label": n["label"],
+            "text": n["text"] or label_map.get(rel_id),
+            "properties": n["properties"],
+        })
 
-async def fetch_filtered_graph(
-    session: AsyncSession,
-    collection_id: int | None = None,
-    document_id: int | None = None,
-) -> dict[str, list]:
-    # Get document IDs in scope
-    if document_id is not None:
-        result = await session.exec(select(Document).where(Document.id == document_id))
-        doc = result.first()
-        if not doc:
-            return {"nodes": [], "edges": []}
-        doc_ids = {document_id}
-        coll_ids = {doc.collection_id}
-    elif collection_id is not None:
-        coll_ids = {collection_id}
-        doc_result = await session.exec(select(Document.id).where(Document.collection_id == collection_id))
-        doc_ids = set(doc_result.all())
-    else:
-        return await fetch_full_graph(session)
-
-    # Get entities and events in scope from relational DB (via spans)
-    part_result = await session.exec(
-        select(DocumentPart.id).where(DocumentPart.document_id.in_(doc_ids))
-    )
-    part_ids = set(part_result.all())
-
-    entity_result = await session.exec(
-        select(Span.entity_id).where(Span.document_part_id.in_(part_ids)).where(Span.entity_id.isnot(None))
-    )
-    entity_ids = set(entity_result.all())
-
-    event_result = await session.exec(
-        select(Span.event_id).where(Span.document_part_id.in_(part_ids)).where(Span.event_id.isnot(None))
-    )
-    event_ids = set(event_result.all())
-
-    # Get all node IDs for edge filtering
-    all_node_ids = coll_ids | doc_ids | entity_ids | event_ids
-
-    # Fetch edges from AGE and filter
     edges_raw = await fetch_cypher(session, "MATCH ()-[r]->() RETURN r")
     edges = []
     for e in edges_raw:
-        if isinstance(e, dict):
-            start = e.get("start_id")
-            end = e.get("end_id")
-            if start in all_node_ids and end in all_node_ids:
-                edges.append({
-                    "id": e["id"],
-                    "label": e["label"],
-                    "start_id": start,
-                    "end_id": end,
-                    "properties": e.get("properties", {}),
-                })
-
-    # Build nodes with display text from relational DB
-    label_map: dict[int, str] = {}
-    for rel_ids, model, col in [
-        (list(entity_ids), Entity, Entity.label),
-        (list(event_ids), Event, Event.label),
-        (list(doc_ids), Document, Document.title),
-        (list(coll_ids), Collection, Collection.title),
-    ]:
-        if rel_ids:
-            for row in (await session.exec(select(model.id, col).where(model.id.in_(rel_ids)))).all():
-                label_map[row.id] = row[1] or ""
-
-    nodes = []
-    for cid in coll_ids:
-        nodes.append({"id": cid, "label": "Collection", "text": label_map.get(cid), "properties": {"id": cid}})
-    for did in doc_ids:
-        nodes.append({"id": did, "label": "Document", "text": label_map.get(did), "properties": {"id": did}})
-    for eid in entity_ids:
-        nodes.append({"id": eid, "label": "Entity", "text": label_map.get(eid), "properties": {"id": eid}})
-    for evid in event_ids:
-        nodes.append({"id": evid, "label": "Event", "text": label_map.get(evid), "properties": {"id": evid}})
+        if not isinstance(e, dict):
+            continue
+        start_rel = age_to_rel_id.get(e.get("start_id"))
+        end_rel = age_to_rel_id.get(e.get("end_id"))
+        if start_rel is None or end_rel is None:
+            continue
+        start_type = age_to_type.get(e.get("start_id"), "")
+        end_type = age_to_type.get(e.get("end_id"), "")
+        if scoped_node_ids is not None:
+            if not _in_scope(start_type, start_rel, scoped_coll_ids, scoped_doc_ids, scoped_entity_ids, scoped_event_ids):
+                continue
+            if not _in_scope(end_type, end_rel, scoped_coll_ids, scoped_doc_ids, scoped_entity_ids, scoped_event_ids):
+                continue
+        edges.append({
+            "id": e["id"],
+            "label": e["label"],
+            "start_id": f"{start_type}-{start_rel}",
+            "end_id": f"{end_type}-{end_rel}",
+            "properties": e.get("properties", {}),
+        })
 
     return {"nodes": nodes, "edges": edges}
 

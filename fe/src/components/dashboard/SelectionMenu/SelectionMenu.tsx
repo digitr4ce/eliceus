@@ -114,7 +114,7 @@ export function SelectionMenu({
           onClick={onLink}
           className={`w-full justify-start ${TEXT_XS}`}
         >
-          Link
+          Relation
         </Button>
       </div>
     </div>

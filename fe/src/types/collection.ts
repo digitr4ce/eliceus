@@ -17,6 +17,8 @@ export type Collection = {
   entity_type_colors: Record<string, string> | null
   entity_border_color: string | null
   event_border_color: string | null
+  relation_type_colors: Record<string, string> | null
+  relation_border_color: string | null
   api_key_masked: string
   embedding_provider: AIProvider
   embedding_endpoint: string
@@ -38,6 +40,8 @@ export type CreateCollectionPayload = {
   entity_type_colors?: Record<string, string> | null
   entity_border_color?: string | null
   event_border_color?: string | null
+  relation_type_colors?: Record<string, string> | null
+  relation_border_color?: string | null
   embedding_provider?: AIProvider
   embedding_api_key?: string
   embedding_endpoint?: string
@@ -58,6 +62,8 @@ export type UpdateCollectionPayload = {
   entity_type_colors?: Record<string, string> | null
   entity_border_color?: string | null
   event_border_color?: string | null
+  relation_type_colors?: Record<string, string> | null
+  relation_border_color?: string | null
   embedding_provider?: AIProvider
   embedding_api_key?: string
   embedding_endpoint?: string

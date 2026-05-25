@@ -1,5 +1,5 @@
 export type GraphNode = {
-  id: number
+  id: string
   label: string
   text?: string
   properties: Record<string, unknown>
@@ -8,8 +8,8 @@ export type GraphNode = {
 export type GraphEdge = {
   id: number
   label: string
-  start_id: number
-  end_id: number
+  start_id: string
+  end_id: string
   properties: Record<string, unknown>
 }
 

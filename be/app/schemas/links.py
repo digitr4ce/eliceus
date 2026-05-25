@@ -7,6 +7,10 @@ class LinkCreate(BaseModel):
     to_type: str
     to_id: int
     relation: str
+    document_part_id: int | None = None
+    start_offset: int | None = None
+    end_offset: int | None = None
+    text: str | None = None
 
 
 class LinkRead(BaseModel):

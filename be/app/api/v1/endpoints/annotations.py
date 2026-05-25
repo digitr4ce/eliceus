@@ -68,6 +68,7 @@ async def list_annotations_for_part(
                 else None
             ),
             event=events_map.get(s.event_id) if s.event_id else None,
+            relation_info=s.relation_info,
         )
         for s in db_spans
     ]

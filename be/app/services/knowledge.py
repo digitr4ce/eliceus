@@ -380,6 +380,8 @@ async def create_event_from_span(
     properties: dict | None = None,
     embedding: list[float] | None = None,
     require_entity_overlap: bool = True,
+    from_entity_id: int | None = None,
+    to_entity_id: int | None = None,
 ) -> Event:
     span = await _create_span_record(
         session,
@@ -400,7 +402,7 @@ async def create_event_from_span(
         entity_ids = await graph.get_entity_ids_for_spans(
             session, document_id, [match.id for match in span_matches]
         )
-    if require_entity_overlap and not entity_ids:
+    if require_entity_overlap and not entity_ids and not from_entity_id and not to_entity_id:
         raise ValueError("Event requires at least one entity within the selection.")
 
     event = Event(
@@ -432,6 +434,11 @@ async def create_event_from_span(
         end_offset=end_offset,
     )
     await graph.create_event_occurs_in(session, event.id, document_id or 0)
+
+    for eid in (from_entity_id, to_entity_id):
+        if eid is not None and eid not in entity_ids:
+            entity_ids.append(eid)
+
     for entity_id in entity_ids:
         await graph.ensure_entity_node(session, entity_id)
         await graph.create_event_involves(session, event.id, entity_id)
@@ -504,10 +511,14 @@ async def save_extraction_results(
         except Exception:
             continue
 
+    relations_skipped: list[str] = []
     for r in extraction.get("relations", []):
         source_id = entity_label_to_id.get(r["source"]) or event_label_to_id.get(r["source"])
         target_id = entity_label_to_id.get(r["target"]) or event_label_to_id.get(r["target"])
         if source_id is None or target_id is None:
+            relations_skipped.append(
+                f"{r.get('source')} -> {r.get('target')}: source or target not found"
+            )
             continue
         try:
             from_type = "entity" if r["source"] in entity_label_to_id else "event"
@@ -522,14 +533,17 @@ async def save_extraction_results(
                 relation=relation_name,
             )
             relations_created += 1
-        except Exception:
-            continue
+        except Exception as e:
+            relations_skipped.append(
+                f"{r.get('source')} -> {r.get('target')}: {e}"
+            )
 
     return {
         "entities_created": entities_created,
         "events_created": events_created,
         "events_skipped": events_without_entities,
         "relations_created": relations_created,
+        "relations_skipped": relations_skipped,
     }
 
 
@@ -559,6 +573,10 @@ async def create_link(
     to_type: str,
     to_id: int,
     relation: str,
+    document_part_id: int | None = None,
+    start_offset: int | None = None,
+    end_offset: int | None = None,
+    text: str | None = None,
 ) -> None:
     if not _RELATION_RE.match(relation):
         raise ValueError("Invalid relation name.")
@@ -575,6 +593,23 @@ async def create_link(
         raise ValueError("Invalid node type.")
 
     await graph.create_relation(session, from_label, from_id, to_label, to_id, relation)
+
+    if document_part_id is not None and start_offset is not None and end_offset is not None and text:
+        span = Span(
+            document_part_id=document_part_id,
+            start_offset=start_offset,
+            end_offset=end_offset,
+            text=text,
+            relation_info={
+                "from_id": from_id,
+                "from_type": from_type,
+                "to_id": to_id,
+                "to_type": to_type,
+                "relation": relation,
+            },
+        )
+        session.add(span)
+        await session.flush()
     await session.commit()
 
 # TODO: This is flawed and WILL NOT result in good offsets

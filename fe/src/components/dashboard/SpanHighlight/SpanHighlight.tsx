@@ -1,10 +1,11 @@
 import { useEffect, memo, useMemo } from "react"
 
-import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
+import type { Annotation, Entity, Event, SidebarNavigationHandler, VisibleTypes } from "@/types"
 import { resolveSegments } from "./utils"
 import { EntityMark } from "./EntityMark"
 import { EventMark } from "./EventMark"
-import { OverlapMark } from "./OverlapMark"
+import { RelationMark } from "./RelationMark"
+import { AnnotatedSpan } from "./AnnotatedSpan"
 
 type SpanHighlightProps = {
   text: string
@@ -12,7 +13,11 @@ type SpanHighlightProps = {
   entityTypeColors: Record<string, string> | null
   entityBorderColor: string | null
   eventBorderColor: string | null
+  relationTypeColors: Record<string, string> | null
+  relationBorderColor: string | null
   entities: Entity[]
+  events: Event[]
+  visibleTypes?: VisibleTypes | null
   onAnnotationClick?: (annotation: Annotation) => void
   highlightedSpanId: number | null
   onShowInSidebar: SidebarNavigationHandler
@@ -24,8 +29,11 @@ export const SpanHighlight = memo(function SpanHighlight({
   entityTypeColors,
   entityBorderColor,
   eventBorderColor,
+  relationTypeColors,
+  relationBorderColor,
   entities,
-  onAnnotationClick,
+  events,
+  visibleTypes,
   highlightedSpanId,
   onShowInSidebar,
 }: SpanHighlightProps) {
@@ -36,8 +44,8 @@ export const SpanHighlight = memo(function SpanHighlight({
   }, [entities])
 
   const segments = useMemo(
-    () => resolveSegments(text, annotations, entityTypeColors, entitiesMap),
-    [text, annotations, entityTypeColors, entitiesMap],
+    () => resolveSegments(text, annotations, entityTypeColors, entitiesMap, relationTypeColors, visibleTypes ?? null),
+    [text, annotations, entityTypeColors, entitiesMap, relationTypeColors, visibleTypes],
   )
 
   useEffect(() => {
@@ -56,53 +64,64 @@ export const SpanHighlight = memo(function SpanHighlight({
   return (
     <>
       {segments.map((seg, i) => {
-        // TODO: Add an enum for segment types
-        if (seg.type === "text") {
-          return <span key={`t-${i}`}>{seg.content}</span>
-        }
-        if (seg.type === "entity") {
+        const totalLayers = seg.entities.length + seg.events.length + seg.relations.length
+        if (totalLayers === 0) return <span key={`t-${i}`}>{seg.text}</span>
+        if (totalLayers > 1) {
           return (
-            <EntityMark
-              key={`e-${seg.annotation.span_id}`}
-              content={seg.content}
-              annotation={seg.annotation}
-              color={seg.color}
-              borderColor={entityBorderColor}
-              entities={entities}
-              onClick={onAnnotationClick}
-              onShowInSidebar={onShowInSidebar}
-            />
-          )
-        }
-        if (seg.type === "event") {
-          return (
-            <EventMark
-              key={`ev-${seg.annotation.span_id}`}
-              content={seg.content}
-              annotation={seg.annotation}
-              color={seg.color}
-              borderColor={eventBorderColor}
-              onClick={onAnnotationClick}
-              onShowInSidebar={onShowInSidebar}
-            />
-          )
-        }
-        if (seg.type === "overlap") {
-          return (
-            <OverlapMark
+            <AnnotatedSpan
               key={`o-${i}`}
-              content={seg.content}
-              annotations={seg.annotations}
-              colors={seg.colors}
+              segment={seg}
               entityBorderColor={entityBorderColor}
               eventBorderColor={eventBorderColor}
+              relationBorderColor={relationBorderColor}
+              relationTypeColors={relationTypeColors}
               entities={entities}
-              onClick={onAnnotationClick}
+              events={events}
               onShowInSidebar={onShowInSidebar}
             />
           )
         }
-        return null
+        if (seg.entities.length === 1) {
+          return (
+            <EntityMark
+              key={`e-${seg.entities[0].annotation.span_id}`}
+              content={seg.text}
+              annotation={seg.entities[0].annotation}
+              color={seg.entities[0].color}
+              borderColor={entityBorderColor}
+              entities={entities}
+              onShowInSidebar={onShowInSidebar}
+            />
+          )
+        }
+        if (seg.events.length === 1) {
+          return (
+            <EventMark
+              key={`ev-${seg.events[0].annotation.span_id}`}
+              content={seg.text}
+              annotation={seg.events[0].annotation}
+              color={seg.events[0].color}
+              borderColor={eventBorderColor}
+              onShowInSidebar={onShowInSidebar}
+            />
+          )
+        }
+        if (seg.relations.length === 1) {
+          return (
+            <RelationMark
+              key={`r-${seg.relations[0].annotation.span_id}`}
+              content={seg.text}
+              annotation={seg.relations[0].annotation}
+              color={seg.relations[0].color}
+              borderColor={relationBorderColor}
+              entities={entities}
+              events={events}
+              relationTypeColors={relationTypeColors}
+              onShowInSidebar={onShowInSidebar}
+            />
+          )
+        }
+        return <span key={`t-${i}`}>{seg.text}</span>
       })}
     </>
   )

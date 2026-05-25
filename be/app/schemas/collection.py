@@ -19,6 +19,8 @@ class CollectionBase(BaseModel):
     entity_type_colors: Optional[dict[str, str]] = None
     entity_border_color: Optional[str] = None
     event_border_color: Optional[str] = None
+    relation_type_colors: Optional[dict[str, str]] = None
+    relation_border_color: Optional[str] = None
     embedding_provider: Optional[str] = None
     embedding_api_key: Optional[str] = None
     embedding_endpoint: Optional[str] = None
@@ -59,6 +61,8 @@ class CollectionRead(CollectionBase):
     entity_type_colors: Optional[dict[str, str]]
     entity_border_color: Optional[str] = None
     event_border_color: Optional[str] = None
+    relation_type_colors: Optional[dict[str, str]] = None
+    relation_border_color: Optional[str] = None
     api_key_masked: str
     embedding_provider: str
     embedding_endpoint: str
@@ -90,6 +94,7 @@ class CollectionRead(CollectionBase):
     @field_validator("entity_border_color", mode="before")
     @classmethod
     def coerce_entity_border_color(cls, v):
+        # TODO: This coerce code might be able to be extracted
         if v is None:
             return None
         return str(v)
@@ -97,6 +102,22 @@ class CollectionRead(CollectionBase):
     @field_validator("event_border_color", mode="before")
     @classmethod
     def coerce_event_border_color(cls, v):
+        if v is None:
+            return None
+        return str(v)
+
+    @field_validator("relation_type_colors", mode="before")
+    @classmethod
+    def coerce_relation_type_colors(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, dict):
+            return v
+        return None
+
+    @field_validator("relation_border_color", mode="before")
+    @classmethod
+    def coerce_relation_border_color(cls, v):
         if v is None:
             return None
         return str(v)

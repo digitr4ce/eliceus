@@ -12,6 +12,7 @@ import {
   useCollectionsQuery,
   useCreateCollectionMutation,
   useCreateDocumentMutation,
+  useCreateLinkMutation,
   useDeleteLinkMutation,
   useDocumentAnnotationsQuery,
   useUpdateCollectionMutation,
@@ -119,6 +120,8 @@ export function Dashboard() {
   const entityTypeColors = selectedCollection?.entity_type_colors ?? null
   const entityBorderColor = selectedCollection?.entity_border_color ?? null
   const eventBorderColor = selectedCollection?.event_border_color ?? null
+  const relationTypeColors = selectedCollection?.relation_type_colors ?? null
+  const relationBorderColor = selectedCollection?.relation_border_color ?? null
 
   const selectedDocumentWithParts: DocumentWithParts | null = selectedDocument
     ? { ...selectedDocument, parts: documentPartsMemo }
@@ -138,6 +141,7 @@ export function Dashboard() {
   const extractionMutation = useRunExtractionMutation()
   const saveExtractionMutation = useSaveExtractionMutation(selectedCollection?.id ?? null)
   const deleteLinkMutation = useDeleteLinkMutation()
+  const createLinkMutation = useCreateLinkMutation()
   const [saveSummary, setSaveSummary] = useState<ExtractionSaveSummary | null>(null)
 
   const handleDialogOpen = (type: DialogType) => {
@@ -236,7 +240,9 @@ export function Dashboard() {
           if (result.relations_created) parts.push(`${result.relations_created} relations`)
           const msg = parts.length ? `Saved: ${parts.join(", ")}` : "Nothing saved"
           if (result.events_skipped.length) {
-            toast.warning(`${msg}. ${result.events_skipped.length} event(s) saved without entity overlap`)
+            toast.warning(`${msg}. ${result.events_skipped.length} event(s) without entity overlap`)
+          } else if (result.relations_skipped?.length) {
+            toast.warning(`${msg}. ${result.relations_skipped.length} relation(s) could not be created`)
           } else {
             toast.success(msg)
           }
@@ -312,6 +318,29 @@ export function Dashboard() {
         toast.success("Relation deleted")
       },
     })
+  }
+
+  const handleEditLink = (link: Link) => {
+    const newRelation = window.prompt("Edit relation type:", link.relation)
+    if (newRelation && newRelation !== link.relation) {
+      deleteLinkMutation.mutate({
+        from_type: link.from_type,
+        from_id: link.from_id,
+        to_type: link.to_type,
+        to_id: link.to_id,
+        relation: link.relation,
+      }, {
+        onSuccess: () => {
+          createLinkMutation.mutate({
+            from_type: link.from_type,
+            from_id: link.from_id,
+            to_type: link.to_type,
+            to_id: link.to_id,
+            relation: newRelation.toUpperCase().replace(/\s+/g, "_"),
+          })
+        },
+      })
+    }
   }
 
   return (
@@ -419,7 +448,10 @@ export function Dashboard() {
               entityTypeColors={entityTypeColors}
               entityBorderColor={entityBorderColor}
               eventBorderColor={eventBorderColor}
+              relationTypeColors={relationTypeColors}
+              relationBorderColor={relationBorderColor}
               entities={entities}
+              events={events}
               onAddPart={handleAddPart}
               onEditPart={handleEditPart}
               highlightedSpanId={highlightedSpanId}
@@ -444,6 +476,7 @@ export function Dashboard() {
               highlightedListItem={highlightedListItem}
               isSaving={updateCollectionMutation.isPending}
               onDeleteLink={handleDeleteLink}
+              onEditLink={handleEditLink}
             />
           </Card>
         </div>
@@ -454,6 +487,7 @@ export function Dashboard() {
           <GraphView
             selectedCollection={selectedCollection}
             selectedDocument={selectedDocument}
+            relationTypeColors={relationTypeColors}
           />
         </div>
       )}
@@ -527,6 +561,7 @@ export function Dashboard() {
       <EventDialog
         documentPartId={selectedPartId}
         selection={selection}
+        entities={entities}
         open={openDialog === "event"}
         onOpenChange={(open) => {
           if (!open) handleDialogClose()
@@ -536,6 +571,8 @@ export function Dashboard() {
       <LinkDialog
         entities={entities}
         events={events}
+        documentPartId={selectedPartId}
+        selection={selection}
         open={openDialog === "link"}
         onOpenChange={(open) => {
           if (!open) handleDialogClose()

@@ -3,9 +3,10 @@ import { useState, type RefObject } from "react"
 import { DocumentViewer } from "@/components/dashboard/DocumentViewer/DocumentViewer"
 import { AIExtractionsPanel } from "@/components/dashboard/AIExtractionsPanel/AIExtractionsPanel"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
-import type { Annotation, DocumentPart, DocumentWithParts, Entity, ExtractionResult, ExtractionSaveSummary, SidebarNavigationHandler } from "@/types"
+import type { Annotation, DocumentPart, DocumentWithParts, Entity, Event, ExtractionResult, ExtractionSaveSummary, SidebarNavigationHandler } from "@/types"
 import { PanelHeader } from "./PanelHeader"
 
+// TODO: Find a way to split this / compose this. Probably state management.
 type AnnotateViewProps = {
   document: DocumentWithParts | null
   selectedPartId: number | null
@@ -34,7 +35,10 @@ type AnnotateViewProps = {
   entityTypeColors: Record<string, string> | null
   entityBorderColor: string | null
   eventBorderColor: string | null
+  relationTypeColors: Record<string, string> | null
+  relationBorderColor: string | null
   entities: Entity[]
+  events: Event[]
   onAnnotationClick?: (annotation: Annotation) => void
   onAddPart: () => void
   onEditPart: (part: DocumentPart) => void
@@ -70,7 +74,10 @@ export function AnnotateView({
   entityTypeColors,
   entityBorderColor,
   eventBorderColor,
+  relationTypeColors,
+  relationBorderColor,
   entities,
+  events,
   onAnnotationClick,
   onAddPart,
   onEditPart,
@@ -97,7 +104,10 @@ export function AnnotateView({
           entityTypeColors={entityTypeColors}
           entityBorderColor={entityBorderColor}
           eventBorderColor={eventBorderColor}
+          relationTypeColors={relationTypeColors}
+          relationBorderColor={relationBorderColor}
           entities={entities}
+          events={events}
           onAnnotationClick={onAnnotationClick}
           onAddPart={onAddPart}
           onEditPart={onEditPart}

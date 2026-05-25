@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.models.document_part import DocumentPart
@@ -24,6 +25,10 @@ class Span(SQLModel, table=True):
     )
     event_id: Optional[int] = Field(
         default=None, foreign_key="events.id", nullable=True
+    )
+    relation_info: Optional[dict] = Field(
+        default=None,
+        sa_column=sa.Column("relation_info", postgresql.JSONB, nullable=True),
     )
     created_at: datetime = Field(
         sa_column=sa.Column(

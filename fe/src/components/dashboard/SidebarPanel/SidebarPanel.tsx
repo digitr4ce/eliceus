@@ -12,10 +12,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Annotation, Collection, Entity, Event, Link, Span, UpdateCollectionPayload } from "@/types"
 import { Section } from "./Section"
 import { ItemCard } from "./ItemCard"
 import { Separator } from "@/components/ui/separator"
+import { RelationCard } from "@/components/ui/relation-card"
 
 type SidebarView = "nodes" | "ai-config" | "ux-config" | "prompt-config"
 
@@ -35,6 +37,7 @@ type SidebarPanelProps = {
   highlightedListItem: { itemType: "span" | "entity" | "event"; itemId: number } | null
   isSaving?: boolean
   onDeleteLink?: (link: Link) => void
+  onEditLink?: (link: Link) => void
 }
 
 export function SidebarPanel({
@@ -53,6 +56,7 @@ export function SidebarPanel({
   highlightedListItem,
   isSaving,
   onDeleteLink,
+  onEditLink,
 }: SidebarPanelProps) {
   const [view, setView] = useState<SidebarView>("nodes")
   const [spansOpen, setSpansOpen] = useState(true)
@@ -261,7 +265,14 @@ export function SidebarPanel({
                         dataItemId={`event-${event.id}`}
                       />
                       {!hasEntity && (
-                        <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 cursor-help" />
+                          </TooltipTrigger>
+                          <TooltipContent side="left">
+                            This event has no linked entity.
+                          </TooltipContent>
+                        </Tooltip>
                       )}
                     </div>
                   )
@@ -285,25 +296,13 @@ export function SidebarPanel({
               <div className="space-y-2">
                 {filteredLinks.length === 0 && <EmptyState>No relations{filterRelationsToPart ? " in this part" : ""}.</EmptyState>}
                 {filteredLinks.map((link, i) => (
-                  <div key={`${link.from_id}-${link.to_id}-${link.relation}-${i}`} className="group relative rounded-md border bg-card p-2 text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-medium">{link.from_label}</span>
-                      <span className="text-muted-foreground">→</span>
-                      <span className="font-medium">{link.to_label}</span>
-                    </div>
-                    <div className="mt-0.5 flex items-center justify-between">
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">{link.relation}</span>
-                      {onDeleteLink && (
-                        <button
-                          onClick={() => onDeleteLink(link)}
-                          className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity"
-                          title="Delete relation"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  <RelationCard
+                    key={`${link.from_id}-${link.to_id}-${link.relation}-${i}`}
+                    link={link}
+                    relationTypeColors={collection?.relation_type_colors ?? null}
+                    onEditLink={onEditLink}
+                    onDeleteLink={onDeleteLink}
+                  />
                 ))}
               </div>
             </Section>
@@ -320,7 +319,7 @@ export function SidebarPanel({
 
         {view === "ux-config" && (
           collection ? (
-            <UXConfigPanel key={collection.id} collection={collection} entities={entities} events={events} onUpdate={onUpdateCollection} isSaving={isSaving} />
+            <UXConfigPanel key={collection.id} collection={collection} entities={entities} events={events} links={links} onUpdate={onUpdateCollection} isSaving={isSaving} />
           ) : (
             <EmptyState>Select a collection to configure UX.</EmptyState>
           )

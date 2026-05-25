@@ -34,9 +34,16 @@ import {
 import { GraphDetailPanel } from "@/components/dashboard/GraphDetailPanel/GraphDetailPanel"
 import type { GraphEdge, GraphExport, GraphNode } from "@/types"
 import type { Collection, Document } from "@/types"
+import { getRelationTypeColor } from "@/lib/colors"
 import { toast } from "sonner"
 
 const FADE_OPACITY = 0.15
+
+// TODO: Extract these constants. Also, why do we keep this as a constant? What about when we will autogenerate these?
+const STRUCTURAL_EDGES = new Set([
+  "BELONGS_TO", "MENTIONS", "OCCURS_IN", "HAS_SPAN", "INVOLVES",
+  "ALIAS_OF", "EVENT_HAS_SPAN",
+])
 
 function getNodeBackground(label: GraphNode["label"]): string {
   if (label === "Document") return sky.sky3
@@ -53,9 +60,10 @@ function getNodeDisplayText(n: GraphNode): string {
 type GraphViewProps = {
   selectedCollection: Collection | null
   selectedDocument: Document | null
+  relationTypeColors: Record<string, string> | null
 }
 
-export function GraphView({ selectedCollection, selectedDocument }: GraphViewProps) {
+export function GraphView({ selectedCollection, selectedDocument, relationTypeColors }: GraphViewProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
@@ -105,7 +113,7 @@ export function GraphView({ selectedCollection, selectedDocument }: GraphViewPro
       const displayText = getNodeDisplayText(n)
       return {
         id: String(n.id),
-        data: { label: `#${n.id} ${displayText}`, rawNode: n },
+        data: { label: `#${String(n.id).replace(/^\w+-/, "")} ${displayText}`, rawNode: n },
         position: { x: 0, y: 0 },
         style: {
           background: getNodeBackground(n.label),
@@ -120,23 +128,33 @@ export function GraphView({ selectedCollection, selectedDocument }: GraphViewPro
       }
     })
 
-    const initialEdges: Edge[] = data.edges.map((e: GraphEdge) => ({
-      id: String(e.id),
-      source: String(e.start_id),
-      target: String(e.end_id),
-      label: e.label,
-      type: "smoothstep",
-      animated: true,
-      style: { stroke: slate.slate9, strokeWidth: 1.5 },
-      labelStyle: { fill: slate.slate11, fontWeight: 500, fontSize: 10 },
-      labelBgStyle: { fill: slate.slate1, fillOpacity: 0.8 },
-    }))
+    const initialEdges: Edge[] = data.edges.map((e: GraphEdge) => {
+      const isStructural = STRUCTURAL_EDGES.has(e.label)
+      const edgeColor = isStructural
+        ? slate.slate8
+        : getRelationTypeColor(e.label, relationTypeColors)
+      return {
+        id: String(e.id),
+        source: String(e.start_id),
+        target: String(e.end_id),
+        // TODO: Why would we not show structural labels? Too much noise? Need to figure out how to display everything.
+        label: isStructural ? "" : e.label,
+        type: "smoothstep",
+        animated: !isStructural,
+        style: {
+          stroke: edgeColor,
+          strokeWidth: isStructural ? 1 : 2,
+        },
+        labelStyle: { fill: edgeColor, fontWeight: 600, fontSize: 10 },
+        labelBgStyle: { fill: slate.slate1, fillOpacity: 0.9 },
+      }
+    })
 
     const layouted = getLayoutedElements(initialNodes, initialEdges, "LR")
     setNodes(layouted.nodes)
     setEdges(layouted.edges)
     setSelectedNodeId(null)
-  }, [graphQuery.data, setEdges, setNodes])
+  }, [graphQuery.data, setEdges, setNodes, relationTypeColors])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const connectedNodeIds = useMemo(() => {
@@ -332,6 +350,7 @@ export function GraphView({ selectedCollection, selectedDocument }: GraphViewPro
       <GraphDetailPanel
         node={selectedNodeData}
         connectedNodes={connectedNodesList}
+        relationTypeColors={relationTypeColors}
         onClose={() => setSelectedNodeId(null)}
         onNodeClick={handleDetailNodeClick}
       />

@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { useCreateEntityFromSpanMutation } from "@/api/knowledge"
@@ -17,6 +18,7 @@ import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { TextPreview } from "@/components/ui/text-preview"
+import { SectionHeader } from "@/components/ui/section-header"
 import type { TextSelection } from "@/hooks/useSelection"
 
 type EntityDialogProps = {
@@ -34,10 +36,17 @@ export function EntityDialog({
 }: EntityDialogProps) {
   const [label, setLabel] = useState("")
   const [type, setType] = useState("")
+  const [properties, setProperties] = useState<Record<string, string>>({})
+  const [newPropKey, setNewPropKey] = useState("")
+  const [newPropVal, setNewPropVal] = useState("")
   const createEntityMutation = useCreateEntityFromSpanMutation()
 
   const handleSubmit = async () => {
     if (!documentPartId || !selection) return
+    // TODO: Not entirely sure we want to be doing this.
+    const cleanProps = Object.fromEntries(
+      Object.entries(properties).filter(([, v]) => v !== ""),
+    )
     try {
       await createEntityMutation.mutateAsync({
         document_part_id: documentPartId,
@@ -46,11 +55,13 @@ export function EntityDialog({
         text: selection.text,
         label: label || null,
         type: type || null,
+        properties: Object.keys(cleanProps).length ? cleanProps : null,
       })
       toast.success("Entity created.")
       onOpenChange(false)
       setLabel("")
       setType("")
+      setProperties({})
     } catch (error: unknown) {
       const msg = AppError.fromUnknown(error).message
       console.error(msg)
@@ -86,6 +97,74 @@ export function EntityDialog({
               placeholder="Person, Organization, Location..."
             />
           </FormField>
+          <div className="space-y-2">
+            <SectionHeader>Properties (optional)</SectionHeader>
+            {Object.entries(properties).map(([key, val]) => (
+              <div key={key} className="flex items-center gap-1">
+                <Input
+                  value={key}
+                  disabled
+                  className="h-8 text-xs w-28 shrink-0"
+                />
+                <Input
+                  value={val}
+                  onChange={(e) =>
+                    setProperties((prev) => ({ ...prev, [key]: e.target.value }))
+                  }
+                  className="h-8 text-xs flex-1"
+                  placeholder="Value"
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  onClick={() =>
+                    setProperties((prev) => {
+                      const next = { ...prev }
+                      delete next[key]
+                      return next
+                    })
+                  }
+                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+            <div className="flex items-center gap-1">
+              <Input
+                value={newPropKey}
+                onChange={(e) => setNewPropKey(e.target.value)}
+                className="h-8 text-xs w-28"
+                placeholder="Key"
+              />
+              <Input
+                value={newPropVal}
+                onChange={(e) => setNewPropVal(e.target.value)}
+                className="h-8 text-xs flex-1"
+                placeholder="Value"
+              />
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                onClick={() => {
+                  if (newPropKey.trim()) {
+                    setProperties((prev) => ({
+                      ...prev,
+                      [newPropKey.trim()]: newPropVal,
+                    }))
+                    setNewPropKey("")
+                    setNewPropVal("")
+                  }
+                }}
+                disabled={!newPropKey.trim()}
+                className="h-8 w-8"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
           {selection && (
             <TextPreview>
               &ldquo;{selection.text}&rdquo; [{selection.start}, {selection.end}]

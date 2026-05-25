@@ -1,6 +1,7 @@
 import type { Annotation, SidebarNavigationHandler } from "@/types"
 import { Badge } from "@/components/ui/badge"
 import { X, ArrowLeft } from "lucide-react"
+import { EditEventSection } from "./EventPanelSections/EditEventSection"
 
 type EventHoverPanelProps = {
   annotation: Annotation
@@ -45,6 +46,11 @@ export function EventHoverPanel({ annotation, color, onClose, onShowInSidebar }:
           [{annotation.start_offset}&ndash;{annotation.end_offset}]
         </span>
       </div>
+
+      <EditEventSection
+        event={node}
+        span={annotation}
+      />
 
       <div className="flex gap-1 pt-1 border-t">
         <button

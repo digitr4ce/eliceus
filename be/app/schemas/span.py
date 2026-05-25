@@ -9,6 +9,7 @@ class SpanCreate(BaseModel):
     start_offset: int = Field(ge=0)
     end_offset: int = Field(gt=0)
     text: str
+    relation_info: dict | None = None
 
 
 class SpanUpdate(BaseModel):
@@ -21,6 +22,7 @@ class SpanRead(SpanCreate):
     id: int
     entity_id: Optional[int] = None
     event_id: Optional[int] = None
+    relation_info: Optional[dict] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

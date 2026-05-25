@@ -121,6 +121,7 @@ async def list_annotations_for_document(
                 text=span.text,
                 entity=entity_node,
                 event=events_map.get(span.event_id) if span.event_id else None,
+                relation_info=span.relation_info,
             )
         )
     return annotations

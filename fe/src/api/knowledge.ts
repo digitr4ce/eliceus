@@ -384,6 +384,16 @@ export async function deleteEntity(id: number): Promise<void> {
   })
 }
 
+export async function updateEvent(
+  id: number,
+  payload: { label?: string; type?: string; properties?: Record<string, unknown> },
+): Promise<Event> {
+  return fetchJson<Event>(`${API_URL}/events/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function updateSpan(
   id: number,
   payload: { start_offset?: number; end_offset?: number; text?: string },
@@ -733,6 +743,13 @@ export function useCreateEntityFromSpanMutation() {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
       await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
       await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = query.queryKey
+          // TODO: This condition looks at least SLIGHTLY odd. Also all the other such conditions in this file.
+          return Array.isArray(key) && key.length === 3 && key[0] === "collections" && (key[2] === "entities" || key[2] === "events")
+        },
+      })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allCollections })
     },
   })
@@ -753,6 +770,12 @@ export function useCreateEventFromSpanMutation() {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
       await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
       await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = query.queryKey
+          return Array.isArray(key) && key.length === 3 && key[0] === "collections" && (key[2] === "entities" || key[2] === "events")
+        },
+      })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allCollections })
     },
   })
@@ -771,6 +794,12 @@ export function useCreateLinkMutation() {
     retry: mutationRetry,
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = query.queryKey
+          return Array.isArray(key) && key.length === 3 && key[0] === "collections" && key[2] === "relations"
+        },
+      })
     },
   })
 }
@@ -803,6 +832,12 @@ export function useDeleteLinkMutation() {
     retry: mutationRetry,
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = query.queryKey
+          return Array.isArray(key) && key.length === 3 && key[0] === "collections" && key[2] === "relations"
+        },
+      })
     },
   })
 }
@@ -873,6 +908,8 @@ export function useDocumentAnnotationsQuery(documentId: number | null) {
     },
     enabled: documentId !== null,
     retry: queryRetry,
+    // TODO: Locally, whatever, but otherwise staleTime 0 might be a bit much.
+    staleTime: 0,
   })
 }
 
@@ -897,6 +934,25 @@ export function useUpdateEntityMutation() {
     mutationFn: async ({ id, payload }: { id: number; payload: { label?: string; type?: string; properties?: Record<string, unknown> } }) => {
       try {
         return await updateEntity(id, payload)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+    },
+  })
+}
+
+export function useUpdateEventMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: number; payload: { label?: string; type?: string; properties?: Record<string, unknown> } }) => {
+      try {
+        return await updateEvent(id, payload)
       } catch (error: unknown) {
         throw toAppError(error)
       }

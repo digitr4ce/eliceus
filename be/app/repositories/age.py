@@ -32,16 +32,18 @@ async def exec_cypher(
     safe_query = query.replace(":", r"\:")
     if params is None:
         stmt = text(f"SELECT * FROM ag_catalog.cypher('{GRAPH_NAME}', $${safe_query}$$) AS (v ag_catalog.agtype)")
-        await session.exec(stmt)
+        result = await session.exec(stmt)
+        result.all()
         return
 
     stmt = text(
         f"SELECT * FROM ag_catalog.cypher('{GRAPH_NAME}', $${safe_query}$$, CAST(:params AS ag_catalog.agtype)) AS (v ag_catalog.agtype)"
     )
-    await session.exec(
+    result = await session.exec(
         stmt,
         params={"params": json.dumps(params)},
     )
+    result.all()
 
 async def fetch_cypher(
     session: AsyncSession, query: str, params: dict | None = None

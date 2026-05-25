@@ -11,6 +11,7 @@ export type {
   OptionalKnowledgeNodeAttributes,
   KnowledgeNode,
   CreateKnowledgeNodeFromSpanPayload,
+  CreateEventFromSpanPayload,
   SidebarNavigationHandler,
   SidebarItemType,
 } from "./common"
@@ -39,9 +40,8 @@ export type { Span } from "./span"
 export type { LinkCreate, Link } from "./link"
 export type { GraphNode, GraphEdge, GraphExport, GraphNodeData } from "./graph"
 export type { ExtractionResult, ExtractionSaveSummary, ChatMessage, UseChatOptions } from "./ai"
-export type { Annotation, AnnotationNode, AliasInfo } from "./annotation"
+export type { Annotation, AnnotationNode, AliasInfo, VisibleTypes, SpanLayer, CombinedSegment } from "./annotation"
 
 export type Entity = KnowledgeNode
 export type Event = KnowledgeNode
 export type CreateEntityFromSpanPayload = CreateKnowledgeNodeFromSpanPayload
-export type CreateEventFromSpanPayload = CreateKnowledgeNodeFromSpanPayload

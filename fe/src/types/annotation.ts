@@ -15,26 +15,7 @@ export type Annotation = {
   text: string
   entity: AnnotationNode | null
   event: AnnotationNode | null
-}
-
-export type ResolvedSegment = {
-  type: "text"
-  content: string
-} | {
-  type: "entity"
-  content: string
-  annotation: Annotation
-  color: string
-} | {
-  type: "event"
-  content: string
-  annotation: Annotation
-  color: string
-} | {
-  type: "overlap"
-  content: string
-  annotations: Annotation[]
-  colors: string[]
+  relation_info: Record<string, unknown> | null
 }
 
 export type AliasInfo = {
@@ -47,4 +28,18 @@ export type AliasEntity = {
   label: string
   type: string | null
   properties: Record<string, unknown> | null
+}
+
+export type VisibleTypes = ReadonlySet<"entity" | "event" | "relation">
+
+export interface SpanLayer {
+  annotation: Annotation
+  color: string
+}
+
+export interface CombinedSegment {
+  text: string
+  entities: SpanLayer[]
+  events: SpanLayer[]
+  relations: SpanLayer[]
 }

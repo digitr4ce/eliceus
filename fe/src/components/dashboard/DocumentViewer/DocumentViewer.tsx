@@ -18,8 +18,10 @@ import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SpanHighlight } from "@/components/dashboard/SpanHighlight/SpanHighlight"
-import type { Annotation, DocumentPart, DocumentWithParts, Entity, SidebarNavigationHandler } from "@/types"
+import type { Annotation, DocumentPart, DocumentWithParts, Entity, Event, SidebarNavigationHandler } from "@/types"
 import { DOCUMENT_VIEWER_TEXT } from "./constants"
+import { TogglePill } from "@/components/ui/toggle-pill"
+import { toggle } from "@/lib/set-utils"
 
 type DocumentViewerProps = {
   document: DocumentWithParts | null
@@ -32,7 +34,10 @@ type DocumentViewerProps = {
   entityTypeColors: Record<string, string> | null
   entityBorderColor: string | null
   eventBorderColor: string | null
+  relationTypeColors: Record<string, string> | null
+  relationBorderColor: string | null
   entities: Entity[]
+  events: Event[]
   onAnnotationClick?: (annotation: Annotation) => void
   onAddPart: () => void
   onEditPart: (part: DocumentPart) => void
@@ -51,7 +56,10 @@ export function DocumentViewer({
   entityTypeColors,
   entityBorderColor,
   eventBorderColor,
+  relationTypeColors,
+  relationBorderColor,
   entities,
+  events,
   onAnnotationClick,
   onAddPart,
   onEditPart,
@@ -61,6 +69,9 @@ export function DocumentViewer({
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState("")
   const [partToDelete, setPartToDelete] = useState<DocumentPart | null>(null)
+  const [visibleTypes, setVisibleTypes] = useState<Set<"entity" | "event" | "relation">>(
+    new Set(["entity", "event", "relation"]),
+  )
   const updateMutation = useUpdateDocumentMutation()
   const deletePartMutation = useDeleteDocumentPartMutation()
 
@@ -222,6 +233,25 @@ export function DocumentViewer({
           </Button>
         </div>
       )}
+      {selectedPart && (
+        <div className="flex items-center gap-1.5 px-1">
+          <TogglePill
+            label="Entities"
+            active={visibleTypes.has("entity")}
+            onClick={() => setVisibleTypes(toggle("entity", visibleTypes))}
+          />
+          <TogglePill
+            label="Events"
+            active={visibleTypes.has("event")}
+            onClick={() => setVisibleTypes(toggle("event", visibleTypes))}
+          />
+          <TogglePill
+            label="Relations"
+            active={visibleTypes.has("relation")}
+            onClick={() => setVisibleTypes(toggle("relation", visibleTypes))}
+          />
+        </div>
+      )}
 
       <div
         ref={selectionRef}
@@ -237,7 +267,11 @@ export function DocumentViewer({
             entityTypeColors={entityTypeColors}
             entityBorderColor={entityBorderColor}
             eventBorderColor={eventBorderColor}
+            relationTypeColors={relationTypeColors}
+            relationBorderColor={relationBorderColor}
             entities={entities}
+            events={events}
+            visibleTypes={visibleTypes}
             onAnnotationClick={onAnnotationClick}
             highlightedSpanId={highlightedSpanId}
             onShowInSidebar={onShowInSidebar}

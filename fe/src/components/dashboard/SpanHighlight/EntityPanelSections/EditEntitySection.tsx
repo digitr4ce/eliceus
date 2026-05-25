@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { Pencil, Save, X } from "lucide-react"
+import { Pencil, Plus, Save, Trash2, X } from "lucide-react"
 
 import type { AnnotationNode } from "@/types"
 import {
@@ -27,11 +27,26 @@ export function EditEntitySection({ entity, span }: EditEntitySectionProps) {
   const [type, setType] = useState(entity.type ?? "")
   const [startOffset, setStartOffset] = useState(span.start_offset)
   const [endOffset, setEndOffset] = useState(span.end_offset)
+  const [editProps, setEditProps] = useState<Record<string, string>>(() => {
+    const p = entity.properties
+    if (!p || typeof p !== "object") return {}
+    return Object.fromEntries(
+      Object.entries(p as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "")]),
+    )
+  })
+  const [newPropKey, setNewPropKey] = useState("")
+  const [newPropVal, setNewPropVal] = useState("")
 
   const handleSaveEntity = () => {
-    const updates: { label?: string; type?: string } = {}
+    const updates: { label?: string; type?: string; properties?: Record<string, unknown> } = {}
     if (label !== entity.label) updates.label = label
     if (type !== entity.type) updates.type = type || undefined
+    const cleanProps = Object.fromEntries(
+      Object.entries(editProps).filter(([, v]) => v !== ""),
+    )
+    if (JSON.stringify(cleanProps) !== JSON.stringify(entity.properties ?? {})) {
+      updates.properties = Object.keys(cleanProps).length ? cleanProps : undefined
+    }
     if (Object.keys(updates).length > 0) {
       updateEntityMutation.mutate({ id: entity.id, payload: updates }, {
         onSuccess: () => setEditing(null),
@@ -77,6 +92,64 @@ export function EditEntitySection({ entity, span }: EditEntitySectionProps) {
             placeholder="e.g. Person, Organization"
           />
         </Field>
+        <SectionDivider spacing="sm" />
+        <SectionHeader>Properties</SectionHeader>
+        {Object.entries(editProps).map(([key, val]) => (
+          <div key={key} className="flex items-center gap-1">
+            <Input
+              value={key}
+              disabled
+              className="h-7 text-xs w-24 shrink-0"
+            />
+            <Input
+              value={val}
+              onChange={(e) => setEditProps((prev) => ({ ...prev, [key]: e.target.value }))}
+              className="h-7 text-xs flex-1"
+              placeholder="Value"
+            />
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              onClick={() => setEditProps((prev) => {
+                const next = { ...prev }
+                delete next[key]
+                return next
+              })}
+              className="h-6 w-6 text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="h-3 w-3" />
+            </Button>
+          </div>
+        ))}
+        <div className="flex items-center gap-1">
+          <Input
+            value={newPropKey}
+            onChange={(e) => setNewPropKey(e.target.value)}
+            className="h-7 text-xs w-24"
+            placeholder="Key"
+          />
+          <Input
+            value={newPropVal}
+            onChange={(e) => setNewPropVal(e.target.value)}
+            className="h-7 text-xs flex-1"
+            placeholder="Value"
+          />
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => {
+              if (newPropKey.trim()) {
+                setEditProps((prev) => ({ ...prev, [newPropKey.trim()]: newPropVal }))
+                setNewPropKey("")
+                setNewPropVal("")
+              }
+            }}
+            disabled={!newPropKey.trim()}
+            className="h-6 w-6"
+          >
+            <Plus className="h-3 w-3" />
+          </Button>
+        </div>
         <div className="flex items-center gap-1.5">
           <Button
             size="xs"

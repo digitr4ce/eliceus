@@ -7,11 +7,13 @@ import { SectionHeader } from "@/components/ui/section-header"
 import { twMerge } from "tailwind-merge"
 import { slate } from "@radix-ui/colors"
 import type { GraphNodeData } from "@/types"
+import { getRelationTypeColor } from "@/lib/colors"
 import { NODE_TYPE_CONFIG } from "./constants"
 
 type GraphDetailPanelProps = {
   node: GraphNodeData | null
   connectedNodes: GraphNodeData[]
+  relationTypeColors: Record<string, string> | null
   onClose: () => void
   onNodeClick: (nodeId: string) => void
   onDeleteNode?: (nodeId: string, nodeLabel: string) => void
@@ -21,6 +23,7 @@ type GraphDetailPanelProps = {
 export function GraphDetailPanel({
   node,
   connectedNodes,
+  relationTypeColors,
   onClose,
   onNodeClick,
   onDeleteNode,
@@ -143,7 +146,12 @@ export function GraphDetailPanel({
                       <span className="flex-1 truncate">{cn.text || `ID: ${cn.id}`}</span>
                       <div className="flex items-center gap-1 shrink-0">
                         {cn.relation && (
-                          <span className="font-mono text-[10px] text-muted-foreground">{cn.relation}</span>
+                          <span
+                            className="font-mono text-[10px]"
+                            style={{ color: getRelationTypeColor(cn.relation, relationTypeColors) }}
+                          >
+                            {cn.relation}
+                          </span>
                         )}
                         <Badge variant="outline" className="text-[10px]">
                           {cn.label}

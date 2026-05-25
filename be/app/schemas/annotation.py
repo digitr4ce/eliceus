@@ -20,5 +20,6 @@ class AnnotationRead(BaseModel):
     text: str
     entity: Optional[AnnotationNode] = None
     event: Optional[AnnotationNode] = None
+    relation_info: Optional[dict] = None
 
     model_config = {"from_attributes": True}

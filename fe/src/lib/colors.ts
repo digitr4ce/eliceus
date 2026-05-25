@@ -12,6 +12,14 @@ export const DEFAULT_EVENT_TYPE_COLORS: Record<string, string> = {
   Change: "#f97316",
 }
 
+export const DEFAULT_RELATION_TYPE_COLORS: Record<string, string> = {
+  RELATED: "#a855f7",
+  PART_OF: "#06b6d4",
+  LOCATED_IN: "#84cc16",
+  CAUSED_BY: "#ef4444",
+  WORKS_AT: "#f59e0b",
+}
+
 const COLOR_PALETTE = [
   "#3b82f6", "#8b5cf6", "#22c55e", "#f59e0b", "#ec4899",
   "#6366f1", "#14b8a6", "#f97316", "#ef4444", "#06b6d4",
@@ -73,5 +81,17 @@ export function resolveTypeColor(
     return generateColorForType(type)
   }
 
+  return "#94a3b8"
+}
+
+export function getRelationTypeColor(
+  relation: string | null,
+  colors: Record<string, string> | null,
+): string {
+  if (relation) {
+    if (colors && relation in colors) return colors[relation]
+    if (relation in DEFAULT_RELATION_TYPE_COLORS) return DEFAULT_RELATION_TYPE_COLORS[relation]
+    return generateColorForType(relation)
+  }
   return "#94a3b8"
 }

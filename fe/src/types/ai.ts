@@ -23,6 +23,7 @@ export type ExtractionSaveSummary = {
   events_created: number
   events_skipped: string[]
   relations_created: number
+  relations_skipped: string[]
 }
 
 export interface ChatMessage {

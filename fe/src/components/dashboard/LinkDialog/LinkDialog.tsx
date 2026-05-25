@@ -23,11 +23,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { TextPreview } from "@/components/ui/text-preview"
 import type { Entity, Event } from "@/types"
+import type { TextSelection } from "@/hooks/useSelection"
 
 type LinkDialogProps = {
   entities: Entity[]
   events: Event[]
+  documentPartId: number | null
+  selection: TextSelection | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -35,6 +39,8 @@ type LinkDialogProps = {
 export function LinkDialog({
   entities,
   events,
+  documentPartId,
+  selection,
   open,
   onOpenChange,
 }: LinkDialogProps) {
@@ -47,15 +53,22 @@ export function LinkDialog({
 
   const handleSubmit = async () => {
     if (!fromId || !toId) return
+    const payload: Record<string, unknown> = {
+      from_type: fromType,
+      from_id: Number.parseInt(fromId, 10),
+      to_type: toType,
+      to_id: Number.parseInt(toId, 10),
+      relation: linkRelation.toUpperCase().replace(/\s+/g, "_"),
+    }
+    if (documentPartId != null && selection?.text) {
+      payload.document_part_id = documentPartId
+      payload.start_offset = selection.start
+      payload.end_offset = selection.end
+      payload.text = selection.text
+    }
     try {
-      await createLinkMutation.mutateAsync({
-        from_type: fromType,
-        from_id: Number.parseInt(fromId, 10),
-        to_type: toType,
-        to_id: Number.parseInt(toId, 10),
-        relation: linkRelation,
-      })
-      toast.success("Link created.")
+      await createLinkMutation.mutateAsync(payload as Parameters<typeof createLinkMutation.mutateAsync>[0])
+      toast.success("Relation created.")
       onOpenChange(false)
       setFromId("")
       setToId("")
@@ -63,7 +76,7 @@ export function LinkDialog({
     } catch (error: unknown) {
       const msg = AppError.fromUnknown(error).message
       console.error(msg)
-      toast.error("Failed to create link", { description: msg })
+      toast.error("Failed to create relation", { description: msg })
     }
   }
 
@@ -71,7 +84,7 @@ export function LinkDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Link</DialogTitle>
+          <DialogTitle>Create Relation</DialogTitle>
           <DialogDescription>
             Link entities and events together in the graph.
           </DialogDescription>
@@ -154,6 +167,11 @@ export function LinkDialog({
             />
           </FormField>
         </FormGrid>
+        {selection?.text && (
+          <TextPreview className="mt-2">
+            &ldquo;{selection.text}&rdquo; [{selection.start}, {selection.end}]
+          </TextPreview>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
