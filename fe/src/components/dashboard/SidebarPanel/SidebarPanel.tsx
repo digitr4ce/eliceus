@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Annotation, Collection, Entity, Event, Link, Span, UpdateCollectionPayload } from "@/types"
 import { Section } from "./Section"
@@ -38,6 +39,8 @@ type SidebarPanelProps = {
   isSaving?: boolean
   onDeleteLink?: (link: Link) => void
   onEditLink?: (link: Link) => void
+  onFindEntities?: (eventId: number, partId: number) => void
+  findingEntitiesEventId?: number | null
 }
 
 export function SidebarPanel({
@@ -57,6 +60,8 @@ export function SidebarPanel({
   isSaving,
   onDeleteLink,
   onEditLink,
+  onFindEntities,
+  findingEntitiesEventId,
 }: SidebarPanelProps) {
   const [view, setView] = useState<SidebarView>("nodes")
   const [spansOpen, setSpansOpen] = useState(true)
@@ -253,30 +258,61 @@ export function SidebarPanel({
               </div>
               <div className="space-y-2">
                 {filteredEvents.length === 0 && <EmptyState>No events{filterEventsToPart ? " in this part" : ""}.</EmptyState>}
-                {filteredEvents.map((event) => {
-                  const hasEntity = eventsWithEntity.has(event.id)
+                {(() => {
+                  const missingEntities: Array<{ eventId: number; partId: number }> = []
+                  for (const e of filteredEvents) {
+                    if (eventsWithEntity.has(e.id)) continue
+                    const ann = annotations.find(a => a.event?.id === e.id)
+                    if (ann?.document_part_id) {
+                      missingEntities.push({ eventId: e.id, partId: ann.document_part_id })
+                    }
+                  }
+                  const firstMissing = missingEntities[0]
                   return (
-                    <div key={event.id} className="flex items-center gap-1">
-                      <ItemCard
-                        id={event.id}
-                        label={event.label || "Unnamed"}
-                        subtitle={event.type || "Unspecified"}
-                        onClick={() => onNavigateToItem("event", event.id)}
-                        dataItemId={`event-${event.id}`}
-                      />
-                      {!hasEntity && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 cursor-help" />
-                          </TooltipTrigger>
-                          <TooltipContent side="left">
-                            This event has no linked entity.
-                          </TooltipContent>
-                        </Tooltip>
+                    <>
+                      {missingEntities.length > 0 && onFindEntities && (
+                        <div className="flex items-center justify-between rounded-md border border-amber-300 bg-amber-50/50 px-2 py-1.5 text-[11px]">
+                          <span className="text-amber-700">
+                            {missingEntities.length} event{missingEntities.length > 1 ? "s" : ""} without entities
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-5 text-[10px] px-1.5"
+                            disabled={findingEntitiesEventId !== null}
+                            onClick={() => onFindEntities(firstMissing.eventId, firstMissing.partId)}
+                          >
+                            {findingEntitiesEventId !== null ? "..." : "Find entities"}
+                          </Button>
+                        </div>
                       )}
-                    </div>
+                      {filteredEvents.map(event => {
+                        const hasEntity = eventsWithEntity.has(event.id)
+                        return (
+                          <div key={event.id} className="flex items-center gap-1">
+                            <ItemCard
+                              id={event.id}
+                              label={event.label || "Unnamed"}
+                              subtitle={event.type || "Unspecified"}
+                              onClick={() => onNavigateToItem("event", event.id)}
+                              dataItemId={`event-${event.id}`}
+                            />
+                            {!hasEntity && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 cursor-help" />
+                                </TooltipTrigger>
+                                <TooltipContent side="left">
+                                  This event has no linked entity.
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </>
                   )
-                })}
+                })()}
               </div>
             </Section>
 

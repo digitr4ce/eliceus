@@ -20,6 +20,7 @@ class ChatStreamType(str, Enum):
 class ExtractedEntity(BaseModel):
     label: str
     type: str
+    context: str = ""
     start_offset: int = 0
     end_offset: int = 0
 
@@ -27,6 +28,7 @@ class ExtractedEntity(BaseModel):
 class ExtractedEvent(BaseModel):
     label: str
     type: str
+    context: str = ""
     start_offset: int = 0
     end_offset: int = 0
 
@@ -66,10 +68,15 @@ class SaveExtractionRequest(BaseModel):
     relations: list[ExtractedRelation]
 
 
+class SkippedEventInfo(BaseModel):
+    label: str
+    event_id: int
+
+
 class SaveExtractionResponse(BaseModel):
     entities_created: int
     events_created: int
-    events_skipped: list[str]
+    events_skipped: list[SkippedEventInfo]
     relations_created: int
     relations_skipped: list[str] = []
 
@@ -88,3 +95,13 @@ class ChatRequest(BaseModel):
 class ChatStreamEvent(BaseModel):
     type: ChatStreamType
     content: str
+
+
+class EntityFollowUpRequest(BaseModel):
+    document_part_id: int
+    event_id: int
+
+
+class EntityFollowUpResponse(BaseModel):
+    entities_found: int
+    event_label: str

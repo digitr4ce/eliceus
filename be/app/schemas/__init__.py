@@ -13,6 +13,8 @@ from app.schemas.embedding import (
 from app.schemas.ai import (
     ChatRequest,
     ChatStreamEvent,
+    EntityFollowUpRequest,
+    EntityFollowUpResponse,
     ExtractionRequest,
     ExtractionResponse,
     ExtractionStreamEvent,

@@ -19,6 +19,7 @@ from app.models import Collection, Document, DocumentPart, Entity, Event, Span
 from app.repositories import document_parts, documents, graph, spans
 from app.repositories import embeddings as emb_repo
 from app.repositories import document_parts as dp_repo
+from app.repositories import events as events_repo
 
 from app.schemas.ai import ExtractionSchema, ExtractionStreamEvent, ChatStreamEvent
 from app.services.ai.embedding_provider import get_embedding_model
@@ -29,6 +30,8 @@ from app.api.deps import get_collection_for_document_part_or_404
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from operator import itemgetter
+
+from pydantic import BaseModel, Field
 
 
 logger = logging.getLogger(__name__)
@@ -55,10 +58,10 @@ DEFAULT_PROMPT_TEMPLATE = """You are a knowledge graph extraction assistant. Ana
 Return a JSON object with this exact structure:
 {
   "entities": [
-    {"label": "exact text from document", "type": "entity type"}
+    {"label": "exact text from document", "type": "entity type", "context": "surrounding text snippet"}
   ],
   "events": [
-    {"label": "exact text from document", "type": "event type"}
+    {"label": "exact text from document", "type": "event type", "context": "surrounding text snippet"}
   ],
   "relations": [
     {"source": "entity or event label", "target": "entity or event label", "relation": "relation type"}
@@ -67,6 +70,7 @@ Return a JSON object with this exact structure:
 
 Rules:
 - The "label" field must be the EXACT text as it appears in the document — do not modify, summarize, or paraphrase
+- The "context" field should contain ~30 characters of text from the document immediately surrounding the label (before and after). This helps locate the correct occurrence when the same text appears multiple times.
 - Only extract types listed above
 - Relations should reference entity/event labels you have extracted
 - Use only relation types that are uppercase with underscores (e.g., LOCATED_IN, PART_OF, CAUSED_BY)
@@ -464,7 +468,7 @@ async def save_extraction_results(
 
     entities_created = 0
     events_created = 0
-    events_without_entities: list[str] = []
+    events_without_entities: list[dict] = []
     relations_created = 0
 
     entity_label_to_id: dict[str, int] = {}
@@ -507,7 +511,7 @@ async def save_extraction_results(
             if not _has_entity_overlap(
                 session, document_part_id, ev["start_offset"], ev["end_offset"],
             ):
-                events_without_entities.append(ev["label"])
+                events_without_entities.append({"label": ev["label"], "event_id": event.id})
         except Exception:
             continue
 
@@ -617,26 +621,89 @@ def _compute_offsets(
     body: str,
     raw_items: list[dict],
 ) -> list[dict]:
-    """Find each item's label text in the document body and compute start/end offsets."""
-    results = []
-    search_start = 0
+    """Find each item's label text in the document body and compute start/end offsets.
+
+    When the LLM provides a "context" field (surrounding text snippet), it is used to
+    score each regex match by longest-common-substring overlap with the context.
+    Otherwise falls back to sequential assignment with span deduplication.
+    """
+    results: list[dict] = []
+    consumed: set[tuple[int, int]] = set()
     for item in raw_items:
         text = item.get("label", "")
-        idx = body.find(text, search_start)
-        if idx == -1:
-            idx = body.find(text)
-        if idx == -1:
+        if not text:
             continue
-        start = idx
-        end = idx + len(text)
-        results.append({
-            "label": text,
-            "type": item.get("type", ""),
-            "start_offset": start,
-            "end_offset": end,
-        })
-        search_start = end
+        context = (item.get("context") or "").strip()
+
+        if context:
+            best_match = _best_context_match(body, text, context, consumed)
+            if best_match is not None:
+                start, end = best_match
+                consumed.add((start, end))
+                results.append({
+                    "label": text,
+                    "type": item.get("type", ""),
+                    "start_offset": start,
+                    "end_offset": end,
+                })
+                continue
+
+        # Fallback: sequential assignment with dedup
+        for match in re.finditer(re.escape(text), body):
+            span = (match.start(), match.end())
+            if span not in consumed:
+                consumed.add(span)
+                results.append({
+                    "label": text,
+                    "type": item.get("type", ""),
+                    "start_offset": match.start(),
+                    "end_offset": match.end(),
+                })
+                break
+        else:
+            results.append({
+                "label": text,
+                "type": item.get("type", ""),
+                "start_offset": 0,
+                "end_offset": len(text),
+            })
     return results
+
+
+def _lcs_len(a: str, b: str) -> int:
+    """Longest common substring length between two strings."""
+    if not a or not b:
+        return 0
+    prev = [0] * (len(b) + 1)
+    best = 0
+    for ca in a:
+        cur = [0] * (len(b) + 1)
+        for j, cb in enumerate(b):
+            if ca == cb:
+                cur[j + 1] = prev[j] + 1
+                best = max(best, cur[j + 1])
+        prev = cur
+    return best
+
+
+def _best_context_match(
+    body: str, label: str, context: str, consumed: set[tuple[int, int]]
+) -> tuple[int, int] | None:
+    """Find the occurrence of `label` whose surrounding text best matches `context`."""
+    best_score = -1
+    best_span: tuple[int, int] | None = None
+    for match in re.finditer(re.escape(label), body):
+        span = (match.start(), match.end())
+        if span in consumed:
+            continue
+        ctx_start = max(0, match.start() - 40)
+        ctx_end = min(len(body), match.end() + 40)
+        surrounding = body[ctx_start:ctx_end]
+        score = _lcs_len(surrounding, context)
+        if score > best_score:
+            best_score = score
+            best_span = span
+    return best_span
 
 
 async def run_extraction(
@@ -779,6 +846,116 @@ def _build_extraction_messages(collection: Collection, document_text: str) -> li
         SystemMessage(content=system_prompt),
         HumanMessage(content=user_prompt),
     ]
+
+
+FOLLOW_UP_SYSTEM_PROMPT = """You are a knowledge graph extraction assistant. Given an event described in a text snippet, identify the entities mentioned in or near the event. Return a JSON object with entities found."""
+
+FOLLOW_UP_USER_TEMPLATE = """Analyze the following text snippet and identify all entities (people, organizations, locations, dates, concepts, etc.) that are mentioned.
+
+## Event Text
+{{event_text}}
+
+## Surrounding Context
+{{context}}
+
+## Output Format
+Return a JSON object with this exact structure:
+{
+  "entities": [
+    {"label": "exact text from document", "type": "entity type", "context": "surrounding text snippet"}
+  ]
+}
+
+Rules:
+- The "label" field must be the EXACT text as it appears in the context — do not modify, summarize, or paraphrase
+- The "context" field should contain ~30 characters of text immediately surrounding the label
+- Include ALL entities mentioned, not just the most important ones
+- If no entities found, return an empty array"""
+
+
+class FollowUpEntitySchema(BaseModel):
+    entities: list = Field(default_factory=list)
+
+
+async def run_entity_follow_up(
+    session: AsyncSession,
+    collection: Collection,
+    document_part_id: int,
+    event_id: int,
+) -> dict:
+    part = await document_parts.get_document_part(session, document_part_id)
+    if not part:
+        raise ValueError("Document part not found")
+
+    event = await events_repo.get_event(session, event_id)
+    if not event:
+        raise ValueError("Event not found")
+
+    event_span = await session.exec(
+        select(Span).where(Span.event_id == event_id, Span.document_part_id == document_part_id).limit(1)
+    )
+    span = event_span.first()
+    if not span:
+        raise ValueError("Event span not found")
+
+    api_key = get_decrypted(collection.encrypted_api_key)
+    if not api_key and collection.provider not in ("local_llama",):
+        raise ValueError("API key not configured for this collection")
+
+    body = part.body or ""
+
+    # Extract surrounding context for the LLM
+    ctx_start = max(0, span.start_offset - 200)
+    ctx_end = min(len(body), span.end_offset + 200)
+    event_text = body[span.start_offset:span.end_offset]
+    surrounding = body[ctx_start:ctx_end]
+
+    user_prompt = (
+        FOLLOW_UP_USER_TEMPLATE
+        .replace("{{event_text}}", event_text)
+        .replace("{{context}}", surrounding)
+    )
+
+    messages = [
+        SystemMessage(content=FOLLOW_UP_SYSTEM_PROMPT),
+        HumanMessage(content=user_prompt),
+    ]
+
+    model = get_chat_model(
+        provider=collection.provider,
+        model=collection.model,
+        api_key=api_key,
+        endpoint=collection.endpoint or None,
+    )
+    structured_model = model.with_structured_output(FollowUpEntitySchema)
+    result = await structured_model.ainvoke(messages)
+
+    entities_with_offsets = _compute_offsets(body, result.entities)
+
+    entities_created = 0
+    for e in entities_with_offsets:
+        try:
+            entity = await create_entity_from_span(
+                session=session,
+                document_part_id=document_part_id,
+                start_offset=e["start_offset"],
+                end_offset=e["end_offset"],
+                text=e["label"],
+                label=e["label"],
+                type=e["type"],
+                properties=None,
+                embedding=None,
+            )
+            await graph.create_event_involves(session, event_id, entity.id)
+            entities_created += 1
+        except Exception:
+            continue
+
+    await session.commit()
+    return {
+        "entities_found": entities_created,
+        "event_label": event.label,
+    }
 
 
 async def generate_document_part_embedding(

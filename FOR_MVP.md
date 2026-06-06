@@ -27,10 +27,10 @@
 
 ### AI Extraction (MVP REQUIRED)
 
-- [ ] **AI extraction spans have wrong offsets** — LLM returns character offsets but they don't match actual text positions in the document. The `save_extraction_results()` function in `knowledge.py` passes these offsets directly to `create_entity_from_span()` and `create_event_from_span()`, creating spans that point to wrong text. Need to either: validate/correct offsets against the actual document body before saving, or switch to a multi-step extraction where the LLM first identifies entities/events and then offsets are computed programmatically via text matching.
-- [ ] **`_compute_offsets()` is crude** — uses `str.find()` which only finds the first occurrence. If the same text appears multiple times in the document, offsets will be wrong. Needs a smarter matching strategy (e.g., context-aware search, or LLM providing surrounding context).
-- [ ] **Agentic follow-up for events without entities** — when the LLM extracts an event that has no overlapping entity spans, instead of just saving it standalone, go back to the LLM with the event text and ask it to identify the missing entities. This would be part of a multi-step agentic system.
-- [ ] **Highlight spans are wonky** — annotation highlights sometimes stick around and never turn off after deselecting. Need to investigate the `SpanHighlight` component's highlight state management and ensure highlights are properly cleared on selection change.
+- [ ] **AI extraction spans have wrong offsets** — LLM returns character offsets that don't match actual text positions.
+- [ ] **`_compute_offsets()` is crude** — uses `str.find()` which fails on duplicate text. Context-aware LCS matching implemented (untested). See `PLAN.md`.
+- [ ] **Agentic follow-up for events without entities** — backend endpoint + frontend button implemented (untested). See `PLAN.md`.
+- [ ] **Highlight spans are wonky** — annotations sometimes fail to clear or duplicate text. Root cause fixed (untested). See `PLAN.md`.
 
 ## Frontend
 

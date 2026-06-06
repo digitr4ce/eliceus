@@ -23,7 +23,10 @@ type AnnotatedSpanProps = {
   entities: Entity[]
   events: Event[]
   onShowInSidebar: SidebarNavigationHandler
+  highlightedSpanId?: number | null
 }
+
+// TODO: Extract the Highlighted logic in a separate component, it should be the same for all types of spans.
 
 const OPACITY = 0.2
 
@@ -40,6 +43,7 @@ export function AnnotatedSpan({
   entities,
   events,
   onShowInSidebar,
+  highlightedSpanId,
 }: AnnotatedSpanProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState<Annotation | null>(null)
@@ -53,6 +57,7 @@ export function AnnotatedSpan({
 
   const totalLayers = allAnns.length
   const isOverlap = totalLayers > 1
+  const highlighted = highlightedSpanId != null && allAnns.some((a) => a.annotation.span_id === highlightedSpanId)
 
   const openPopover = (ann: Annotation, color: string) => {
     setActive(ann)
@@ -69,11 +74,19 @@ export function AnnotatedSpan({
           <PopoverTrigger asChild>
             <span
               data-span-id={annotation.span_id}
+              data-highlighted={highlighted ? "true" : undefined}
               className="rounded-sm px-0.5 cursor-pointer transition-colors hover:brightness-110"
-              style={{ backgroundColor: hexWithOpacity(color, OPACITY), border: `2px solid ${border}` }}
+              style={{
+                backgroundColor: hexWithOpacity(color, OPACITY),
+                border: `2px solid ${border}`,
+                position: highlighted ? ("relative" as const) : undefined,
+              }}
               onClick={(e) => { e.stopPropagation(); openPopover(annotation, color) }}
             >
-              {segment.text}
+              {highlighted && (
+                <span className="absolute inset-0 -inset-y-0.5 rounded-sm bg-amber-300/50 animate-pulse pointer-events-none" style={{ boxShadow: "0 0 0 2px rgba(251, 191, 36, 0.6)" }} />
+              )}
+              <span className={highlighted ? "relative" : undefined}>{segment.text}</span>
             </span>
           </PopoverTrigger>
           <PopoverContent className="w-72 p-3" align="start" sideOffset={6}>
@@ -96,11 +109,19 @@ export function AnnotatedSpan({
           <PopoverTrigger asChild>
             <span
               data-span-id={annotation.span_id}
+              data-highlighted={highlighted ? "true" : undefined}
               className="rounded-sm px-0.5 cursor-pointer transition-colors hover:brightness-110"
-              style={{ backgroundColor: hexWithOpacity(color, OPACITY), border: `2px dashed ${border}` }}
+              style={{
+                backgroundColor: hexWithOpacity(color, OPACITY),
+                border: `2px dashed ${border}`,
+                position: highlighted ? ("relative" as const) : undefined,
+              }}
               onClick={(e) => { e.stopPropagation(); openPopover(annotation, color) }}
             >
-              {segment.text}
+              {highlighted && (
+                <span className="absolute inset-0 -inset-y-0.5 rounded-sm bg-amber-300/50 animate-pulse pointer-events-none" style={{ boxShadow: "0 0 0 2px rgba(251, 191, 36, 0.6)" }} />
+              )}
+              <span className={highlighted ? "relative" : undefined}>{segment.text}</span>
             </span>
           </PopoverTrigger>
           <PopoverContent className="w-72 p-3" align="start" sideOffset={6}>
@@ -121,11 +142,19 @@ export function AnnotatedSpan({
           <PopoverTrigger asChild>
             <span
               data-span-id={annotation.span_id}
+              data-highlighted={highlighted ? "true" : undefined}
               className="rounded-sm px-0.5 cursor-pointer transition-colors hover:brightness-110"
-              style={{ backgroundColor: hexWithOpacity(color, OPACITY * 0.5), borderBottom: `3px solid ${relationBorderColor ?? color}` }}
+              style={{
+                backgroundColor: hexWithOpacity(color, OPACITY * 0.5),
+                borderBottom: `3px solid ${relationBorderColor ?? color}`,
+                position: highlighted ? ("relative" as const) : undefined,
+              }}
               onClick={(e) => { e.stopPropagation(); openPopover(annotation, color) }}
             >
-              {segment.text}
+              {highlighted && (
+                <span className="absolute inset-0 -inset-y-0.5 rounded-sm bg-amber-300/50 animate-pulse pointer-events-none" style={{ boxShadow: "0 0 0 2px rgba(251, 191, 36, 0.6)" }} />
+              )}
+              <span className={highlighted ? "relative" : undefined}>{segment.text}</span>
             </span>
           </PopoverTrigger>
           <PopoverContent className="w-72 p-3" align="start" sideOffset={6}>
@@ -149,6 +178,7 @@ export function AnnotatedSpan({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <span
+          data-highlighted={highlighted ? "true" : undefined}
           className="inline-grid align-top rounded-sm cursor-pointer relative hover:brightness-105"
           onClick={(e) => {
             e.stopPropagation()
@@ -156,6 +186,9 @@ export function AnnotatedSpan({
             setOpen(true)
           }}
         >
+          {highlighted && (
+            <span className="absolute inset-0 -inset-y-0.5 rounded-sm bg-amber-300/50 animate-pulse pointer-events-none z-20" style={{ boxShadow: "0 0 0 2px rgba(251, 191, 36, 0.6)" }} />
+          )}
           {allAnns.map(({ annotation, color, type }) => {
             if (type === "entity") {
               const border = entityBorderColor ?? color

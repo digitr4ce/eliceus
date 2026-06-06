@@ -25,6 +25,8 @@ type AIExtractionsPanelProps = {
   onSave?: () => void
   isSaving?: boolean
   saveSummary?: ExtractionSaveSummary | null
+  onFindEntities?: (eventId: number) => void
+  findingEntitiesEventId?: number | null
 }
 
 export function AIExtractionsPanel({
@@ -44,6 +46,8 @@ export function AIExtractionsPanel({
   onSave,
   isSaving,
   saveSummary,
+  onFindEntities,
+  findingEntitiesEventId,
 }: AIExtractionsPanelProps) {
   const displayResults = debugMode ? streamResults : results
   const isRunning = debugMode ? isStreaming : isLoading
@@ -57,8 +61,6 @@ export function AIExtractionsPanel({
     ].filter(Boolean)
     return parts.length ? `Save ${parts.join(", ")}` : "Save Results"
   }
-
-  const withoutEntityLabels = new Set(saveSummary?.events_skipped ?? [])
   return (
     <div className="flex h-full flex-col">
       {/* TODO: Extract the divs around here */}
@@ -136,17 +138,33 @@ Available tokens:
               <CheckCircle2 className="h-3.5 w-3.5" />
               Saved to database
             </div>
-            <div className="text-muted-foreground">
-              {saveSummary.entities_created} entities, {saveSummary.events_created} events, {saveSummary.relations_created} relations
-            </div>
-            {saveSummary.events_skipped.length > 0 && (
-              <div className="flex items-start gap-1.5 text-amber-600">
-                <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                <span>{saveSummary.events_skipped.length} event{saveSummary.events_skipped.length > 1 ? "s" : ""} saved without entity overlap: {saveSummary.events_skipped.join(", ")}</span>
-              </div>
-            )}
-          </div>
-        )}
+             <div className="text-muted-foreground">
+               {saveSummary.entities_created} entities, {saveSummary.events_created} events, {saveSummary.relations_created} relations
+             </div>
+             {saveSummary.events_skipped.length > 0 && (
+               <div className="flex items-start gap-1.5 text-amber-600">
+                 <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                 <span className="flex-1">
+                   {saveSummary.events_skipped.length} event{saveSummary.events_skipped.length > 1 ? "s" : ""} saved without entity overlap: {saveSummary.events_skipped.map(e => e.label).join(", ")}
+                 </span>
+                 {onFindEntities && saveSummary.events_skipped.length > 0 && (
+                   <Button
+                     size="sm"
+                     variant="outline"
+                     className="h-5 text-xs"
+                     disabled={findingEntitiesEventId !== null || !saveSummary.events_skipped.some(e => e.event_id)}
+                     onClick={() => {
+                       const [first] = saveSummary.events_skipped
+                       if (first) onFindEntities(first.event_id)
+                     }}
+                   >
+                     {findingEntitiesEventId ? "Finding..." : "Find entities"}
+                   </Button>
+                 )}
+               </div>
+             )}
+           </div>
+         )}
 
         {error && <ErrorBanner message={error} className="mt-3" />}
 
@@ -194,12 +212,26 @@ Available tokens:
                 <EmptyState>No events extracted.</EmptyState>
               ) : (
                 results.events.map((event, i) => {
-                  const withoutEntity = withoutEntityLabels.has(event.label)
+                  const skippedInfo = saveSummary?.events_skipped.find(e => e.label === event.label)
+                  const withoutEntity = !!skippedInfo
                   return (
                     <div key={i} className={`rounded-md border p-2 text-xs ${withoutEntity ? "border-amber-300 bg-amber-50/50" : "bg-card"}`}>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium">{event.label}</span>
-                        {withoutEntity && <AlertCircle className="h-3 w-3 text-amber-500" />}
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium">{event.label}</span>
+                          {withoutEntity && <AlertCircle className="h-3 w-3 text-amber-500" />}
+                        </div>
+                        {skippedInfo && onFindEntities && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-5 text-xs"
+                            disabled={findingEntitiesEventId === skippedInfo.event_id}
+                            onClick={() => onFindEntities(skippedInfo.event_id)}
+                          >
+                            {findingEntitiesEventId === skippedInfo.event_id ? "Finding..." : "Find entities"}
+                          </Button>
+                        )}
                       </div>
                       <div className="mt-0.5 text-muted-foreground">
                         {event.type} [{event.start_offset}-{event.end_offset}]

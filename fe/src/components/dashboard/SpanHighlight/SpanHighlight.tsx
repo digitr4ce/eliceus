@@ -50,15 +50,8 @@ export const SpanHighlight = memo(function SpanHighlight({
 
   useEffect(() => {
     if (highlightedSpanId == null) return
-    const el = document.querySelector(`[data-span-id="${highlightedSpanId}"]`)
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" })
-      el.classList.add("animate-pulse", "ring-2", "ring-amber-400", "ring-offset-1")
-      const timer = setTimeout(() => {
-        el.classList.remove("animate-pulse", "ring-2", "ring-amber-400", "ring-offset-1")
-      }, 2000)
-      return () => clearTimeout(timer)
-    }
+    const el = document.querySelector('[data-highlighted="true"]')
+    el?.scrollIntoView({ behavior: "smooth", block: "center" })
   }, [highlightedSpanId])
 
   return (
@@ -78,46 +71,54 @@ export const SpanHighlight = memo(function SpanHighlight({
               entities={entities}
               events={events}
               onShowInSidebar={onShowInSidebar}
+              highlightedSpanId={highlightedSpanId}
             />
           )
         }
+        // TODO: Is this the best way to do this?
         if (seg.entities.length === 1) {
+          const { annotation, color } = seg.entities[0]
           return (
             <EntityMark
-              key={`e-${seg.entities[0].annotation.span_id}`}
+              key={`e-${annotation.span_id}`}
               content={seg.text}
-              annotation={seg.entities[0].annotation}
-              color={seg.entities[0].color}
+              annotation={annotation}
+              color={color}
               borderColor={entityBorderColor}
               entities={entities}
               onShowInSidebar={onShowInSidebar}
+              highlighted={highlightedSpanId === annotation.span_id}
             />
           )
         }
         if (seg.events.length === 1) {
+          const { annotation, color } = seg.events[0]
           return (
             <EventMark
-              key={`ev-${seg.events[0].annotation.span_id}`}
+              key={`ev-${annotation.span_id}`}
               content={seg.text}
-              annotation={seg.events[0].annotation}
-              color={seg.events[0].color}
+              annotation={annotation}
+              color={color}
               borderColor={eventBorderColor}
               onShowInSidebar={onShowInSidebar}
+              highlighted={highlightedSpanId === annotation.span_id}
             />
           )
         }
         if (seg.relations.length === 1) {
+          const { annotation, color } = seg.relations[0]
           return (
             <RelationMark
-              key={`r-${seg.relations[0].annotation.span_id}`}
+              key={`r-${annotation.span_id}`}
               content={seg.text}
-              annotation={seg.relations[0].annotation}
-              color={seg.relations[0].color}
+              annotation={annotation}
+              color={color}
               borderColor={relationBorderColor}
               entities={entities}
               events={events}
               relationTypeColors={relationTypeColors}
               onShowInSidebar={onShowInSidebar}
+              highlighted={highlightedSpanId === annotation.span_id}
             />
           )
         }

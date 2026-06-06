@@ -21,7 +21,7 @@ export type ExtractionResult = {
 export type ExtractionSaveSummary = {
   entities_created: number
   events_created: number
-  events_skipped: string[]
+  events_skipped: Array<{ label: string; event_id: number }>
   relations_created: number
   relations_skipped: string[]
 }

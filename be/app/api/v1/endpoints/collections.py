@@ -17,6 +17,8 @@ from app.schemas import (
     CollectionCreate,
     CollectionRead,
     CollectionUpdate,
+    EntityFollowUpRequest,
+    EntityFollowUpResponse,
     ExtractionRequest,
     ExtractionResponse,
     ExtractionStreamEvent,
@@ -251,6 +253,20 @@ async def save_extraction_results(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return SaveExtractionResponse(**result)
+
+
+@router.post("/{collection_id}/extract/entity-follow-up", response_model=EntityFollowUpResponse)
+async def run_entity_follow_up(
+    collection_id: int, payload: EntityFollowUpRequest, session: SessionDep
+) -> EntityFollowUpResponse:
+    collection = await get_collection_or_404(session, collection_id)
+    try:
+        result = await knowledge.run_entity_follow_up(
+            session, collection, payload.document_part_id, payload.event_id
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return EntityFollowUpResponse(**result)
 
 
 @router.post("/{collection_id}/chat/stream", response_class=EventSourceResponse)

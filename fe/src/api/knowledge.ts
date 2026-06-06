@@ -870,6 +870,42 @@ export async function saveExtraction(
   })
 }
 
+export async function runEntityFollowUp(
+  collectionId: number,
+  documentPartId: number,
+  eventId: number,
+): Promise<{ entities_found: number; event_label: string }> {
+  return fetchJson(`${API_URL}/collections/${collectionId}/extract/entity-follow-up`, {
+    method: "POST",
+    body: JSON.stringify({ document_part_id: documentPartId, event_id: eventId }),
+  })
+}
+
+export function useEntityFollowUpMutation(collectionId: number | null) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ documentPartId, eventId }: { documentPartId: number; eventId: number }) => {
+      if (!collectionId) throw new Error("No collection selected")
+      try {
+        return await runEntityFollowUp(collectionId, documentPartId, eventId)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
+    onSuccess: async () => {
+      if (collectionId) {
+        await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionEntities(collectionId) })
+        await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionEvents(collectionId) })
+      }
+      await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
+      await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.allCollections })
+    },
+  })
+}
+
 export function useSaveExtractionMutation(collectionId: number | null) {
   const queryClient = useQueryClient()
   return useMutation({

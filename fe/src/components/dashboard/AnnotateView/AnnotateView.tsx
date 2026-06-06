@@ -44,6 +44,8 @@ type AnnotateViewProps = {
   onEditPart: (part: DocumentPart) => void
   highlightedSpanId: number | null
   onShowInSidebar: SidebarNavigationHandler
+  onFindEntities?: (eventId: number) => void
+  findingEntitiesEventId?: number | null
 }
 
 export function AnnotateView({
@@ -83,6 +85,8 @@ export function AnnotateView({
   onEditPart,
   highlightedSpanId,
   onShowInSidebar,
+  onFindEntities,
+  findingEntitiesEventId,
 }: AnnotateViewProps) {
   const [manualOpen, setManualOpen] = useState(true)
   const [aiOpen, setAiOpen] = useState(true)
@@ -121,24 +125,26 @@ export function AnnotateView({
   const aiContent = (
     <CollapsibleContent className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col p-3 pt-0">
-        <AIExtractionsPanel
-          prompt={prompt}
-          onPromptChange={onPromptChange}
-          isLoading={isLoading}
-          error={error}
-          results={results}
-          textareaRef={textareaRef}
-          onRun={onRunExtraction}
-          onSave={onSaveExtraction}
-          isSaving={isSavingExtraction}
-          saveSummary={saveSummary}
-          debugMode={debugMode}
-          onDebugToggle={onDebugToggle}
-          streamText={streamText}
-          isStreaming={isStreaming}
-          streamError={streamError}
-          streamResults={streamResults}
-        />
+<AIExtractionsPanel
+           prompt={prompt}
+           onPromptChange={onPromptChange}
+           isLoading={isLoading}
+           error={error}
+           results={results}
+           textareaRef={textareaRef}
+           onRun={onRunExtraction}
+           onSave={onSaveExtraction}
+           isSaving={isSavingExtraction}
+           saveSummary={saveSummary}
+           debugMode={debugMode}
+           onDebugToggle={onDebugToggle}
+           streamText={streamText}
+           isStreaming={isStreaming}
+           streamError={streamError}
+           streamResults={streamResults}
+           onFindEntities={onFindEntities}
+           findingEntitiesEventId={findingEntitiesEventId}
+         />
       </div>
     </CollapsibleContent>
   )

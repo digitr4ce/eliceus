@@ -15,6 +15,7 @@ import {
   useCreateLinkMutation,
   useDeleteLinkMutation,
   useDocumentAnnotationsQuery,
+  useEntityFollowUpMutation,
   useUpdateCollectionMutation,
   useDocumentPartsQuery,
   useDocumentSpansQuery,
@@ -139,7 +140,9 @@ export function Dashboard() {
   const createDocumentMutation = useCreateDocumentMutation()
   const updateCollectionMutation = useUpdateCollectionMutation()
   const extractionMutation = useRunExtractionMutation()
+  // TODO: These are instantiated the same. Keep these in mind.
   const saveExtractionMutation = useSaveExtractionMutation(selectedCollection?.id ?? null)
+  const entityFollowUpMutation = useEntityFollowUpMutation(selectedCollection?.id ?? null)
   const deleteLinkMutation = useDeleteLinkMutation()
   const createLinkMutation = useCreateLinkMutation()
   const [saveSummary, setSaveSummary] = useState<ExtractionSaveSummary | null>(null)
@@ -151,6 +154,7 @@ export function Dashboard() {
   const handleDialogClose = () => {
     setOpenDialog(null)
     clearSelection()
+    setHighlightedSpanId(null)
   }
 
   const handleSelectCollection = (collection: Collection) => {
@@ -240,7 +244,16 @@ export function Dashboard() {
           if (result.relations_created) parts.push(`${result.relations_created} relations`)
           const msg = parts.length ? `Saved: ${parts.join(", ")}` : "Nothing saved"
           if (result.events_skipped.length) {
-            toast.warning(`${msg}. ${result.events_skipped.length} event(s) without entity overlap`)
+            const firstSkipped = result.events_skipped[0]
+            toast.warning(
+              `${msg}. ${result.events_skipped.length} event(s) without entity overlap`,
+              firstSkipped.event_id ? {
+                action: {
+                  label: "Find entities",
+                  onClick: () => handleFindEntities(firstSkipped.event_id),
+                },
+              } : undefined,
+            )
           } else if (result.relations_skipped?.length) {
             toast.warning(`${msg}. ${result.relations_skipped.length} relation(s) could not be created`)
           } else {
@@ -249,6 +262,22 @@ export function Dashboard() {
         },
         onError: () => {
           toast.error("Failed to save extraction results")
+        },
+      },
+    )
+  }
+
+  const handleFindEntities = (eventId: number, partId?: number) => {
+    const targetPartId = partId ?? selectedPartId
+    if (!targetPartId) return
+    entityFollowUpMutation.mutate(
+      { documentPartId: targetPartId, eventId },
+      {
+        onSuccess: (result) => {
+          toast.success(`Found ${result.entities_found} entity(ies) for "${result.event_label}"`)
+        },
+        onError: () => {
+          toast.error("Failed to find entities")
         },
       },
     )
@@ -443,20 +472,22 @@ export function Dashboard() {
               streamText={streamText}
               isStreaming={isStreaming}
               streamError={streamError}
-              streamResults={streamResults}
-              annotations={annotations}
-              entityTypeColors={entityTypeColors}
-              entityBorderColor={entityBorderColor}
-              eventBorderColor={eventBorderColor}
-              relationTypeColors={relationTypeColors}
-              relationBorderColor={relationBorderColor}
-              entities={entities}
-              events={events}
-              onAddPart={handleAddPart}
-              onEditPart={handleEditPart}
-              highlightedSpanId={highlightedSpanId}
-              onShowInSidebar={handleShowInSidebar}
-            />
+streamResults={streamResults}
+               annotations={annotations}
+               entityTypeColors={entityTypeColors}
+               entityBorderColor={entityBorderColor}
+               eventBorderColor={eventBorderColor}
+               relationTypeColors={relationTypeColors}
+               relationBorderColor={relationBorderColor}
+               entities={entities}
+               events={events}
+               onAddPart={handleAddPart}
+               onEditPart={handleEditPart}
+               highlightedSpanId={highlightedSpanId}
+               onShowInSidebar={handleShowInSidebar}
+               onFindEntities={handleFindEntities}
+               findingEntitiesEventId={entityFollowUpMutation.variables?.eventId ?? null}
+             />
           </Card>
 
           <Card className="flex shrink-0 w-72 flex-col overflow-hidden">
@@ -477,6 +508,8 @@ export function Dashboard() {
               isSaving={updateCollectionMutation.isPending}
               onDeleteLink={handleDeleteLink}
               onEditLink={handleEditLink}
+              onFindEntities={handleFindEntities}
+              findingEntitiesEventId={entityFollowUpMutation.variables?.eventId ?? null}
             />
           </Card>
         </div>
