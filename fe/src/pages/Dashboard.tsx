@@ -146,6 +146,10 @@ export function Dashboard() {
   const deleteLinkMutation = useDeleteLinkMutation()
   const createLinkMutation = useCreateLinkMutation()
   const [saveSummary, setSaveSummary] = useState<ExtractionSaveSummary | null>(null)
+  const [followUpDebug, setFollowUpDebug] = useState<{ results: Array<{ eventLabel: string; entities_found: number; entities: Array<{ label: string; type: string; role?: string; is_new?: boolean }> }> } | null>(null)
+  const findingEntitiesEventId = entityFollowUpMutation.isPending
+    ? (entityFollowUpMutation.variables?.eventIds?.[0] ?? null)
+    : null
 
   const handleDialogOpen = (type: DialogType) => {
     setOpenDialog(type)
@@ -271,10 +275,47 @@ export function Dashboard() {
     const targetPartId = partId ?? selectedPartId
     if (!targetPartId) return
     entityFollowUpMutation.mutate(
-      { documentPartId: targetPartId, eventId },
+      { documentPartId: targetPartId, eventIds: [eventId] },
       {
         onSuccess: (result) => {
-          toast.success(`Found ${result.entities_found} entity(ies) for "${result.event_label}"`)
+          const r = result.results?.[0]
+          if (r?.error) {
+            toast.error(`Find entities failed: ${r.error}`)
+            setFollowUpDebug({
+              results: [{ eventLabel: r.event_label, entities_found: 0, entities: [] }],
+            })
+            return
+          }
+          if (r) {
+            toast.success(`Found ${r.entities_found} entity(ies) for "${r.event_label}"`)
+            setFollowUpDebug({
+              results: [{ eventLabel: r.event_label, entities_found: r.entities_found, entities: r.entities ?? [] }],
+            })
+          }
+        },
+        onError: () => {
+          toast.error("Failed to find entities")
+        },
+      },
+    )
+  }
+
+  const handleFindEntitiesBatch = (eventIds: Array<{ eventId: number; partId: number }>) => {
+    if (!eventIds.length) return
+    const targetPartId = eventIds[0].partId
+    entityFollowUpMutation.mutate(
+      { documentPartId: targetPartId, eventIds: eventIds.map(e => e.eventId) },
+      {
+        onSuccess: (result) => {
+          const total = result.total_entities_found ?? 0
+          toast.success(`Found ${total} entity(ies) across ${result.results.length} event(s)`)
+          setFollowUpDebug({
+            results: result.results.map(r => ({
+              eventLabel: r.event_label,
+              entities_found: r.entities_found,
+              entities: r.entities ?? [],
+            })),
+          })
         },
         onError: () => {
           toast.error("Failed to find entities")
@@ -486,31 +527,34 @@ streamResults={streamResults}
                highlightedSpanId={highlightedSpanId}
                onShowInSidebar={handleShowInSidebar}
                onFindEntities={handleFindEntities}
-               findingEntitiesEventId={entityFollowUpMutation.variables?.eventId ?? null}
-             />
-          </Card>
+               findingEntitiesEventId={findingEntitiesEventId}
+              />
+            </Card>
 
-          <Card className="flex shrink-0 w-72 flex-col overflow-hidden">
-            <SidebarPanel
-              spans={spans}
-              entities={entities}
-              events={events}
-              links={links}
-              collection={selectedCollection}
-              selectedPartId={selectedPartId}
-              annotations={annotations}
-              onUpdateCollection={handleUpdateCollection}
-              onInsertToken={handleInsertToken}
-              onNavigateToItem={handleNavigateToItem}
-              autoSwitchParts={autoSwitchParts}
-              onAutoSwitchPartsChange={handleAutoSwitchToggle}
-              highlightedListItem={highlightedListItem}
-              isSaving={updateCollectionMutation.isPending}
-              onDeleteLink={handleDeleteLink}
-              onEditLink={handleEditLink}
-              onFindEntities={handleFindEntities}
-              findingEntitiesEventId={entityFollowUpMutation.variables?.eventId ?? null}
-            />
+           <Card className="flex shrink-0 w-72 flex-col overflow-hidden">
+             <SidebarPanel
+               spans={spans}
+               entities={entities}
+               events={events}
+               links={links}
+               collection={selectedCollection}
+               selectedPartId={selectedPartId}
+               annotations={annotations}
+               onUpdateCollection={handleUpdateCollection}
+               onInsertToken={handleInsertToken}
+               onNavigateToItem={handleNavigateToItem}
+               autoSwitchParts={autoSwitchParts}
+               onAutoSwitchPartsChange={handleAutoSwitchToggle}
+               highlightedListItem={highlightedListItem}
+               isSaving={updateCollectionMutation.isPending}
+               onDeleteLink={handleDeleteLink}
+               onEditLink={handleEditLink}
+               onFindEntities={handleFindEntities}
+               onFindEntitiesBatch={handleFindEntitiesBatch}
+               findingEntitiesEventId={findingEntitiesEventId}
+               followUpDebug={followUpDebug}
+               onClearFollowUpDebug={() => setFollowUpDebug(null)}
+             />
           </Card>
         </div>
       )}

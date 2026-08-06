@@ -5,6 +5,7 @@ export type AnnotationNode = {
   properties: Record<string, unknown> | null
   is_nickname: boolean
   main_entity_id: number | null
+  involved_entity_ids: number[]
 }
 
 export type Annotation = {

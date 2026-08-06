@@ -100,6 +100,7 @@ export const SpanHighlight = memo(function SpanHighlight({
               annotation={annotation}
               color={color}
               borderColor={eventBorderColor}
+              entities={entities}
               onShowInSidebar={onShowInSidebar}
               highlighted={highlightedSpanId === annotation.span_id}
             />

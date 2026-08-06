@@ -158,7 +158,7 @@ Available tokens:
                        if (first) onFindEntities(first.event_id)
                      }}
                    >
-                     {findingEntitiesEventId ? "Finding..." : "Find entities"}
+                      {findingEntitiesEventId ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : "Find entities"}
                    </Button>
                  )}
                </div>
@@ -229,7 +229,7 @@ Available tokens:
                             disabled={findingEntitiesEventId === skippedInfo.event_id}
                             onClick={() => onFindEntities(skippedInfo.event_id)}
                           >
-                            {findingEntitiesEventId === skippedInfo.event_id ? "Finding..." : "Find entities"}
+                            {findingEntitiesEventId === skippedInfo.event_id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : "Find entities"}
                           </Button>
                         )}
                       </div>

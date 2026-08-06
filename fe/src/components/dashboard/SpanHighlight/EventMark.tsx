@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import type { Annotation, SidebarNavigationHandler } from "@/types"
+import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
 import {
   Popover,
   PopoverContent,
@@ -16,9 +16,10 @@ type EventMarkProps = {
   borderColor: string | null
   onShowInSidebar: SidebarNavigationHandler
   highlighted?: boolean
+  entities?: Entity[]
 }
 
-export function EventMark({ content, annotation, color, borderColor, onShowInSidebar, highlighted }: EventMarkProps) {
+export function EventMark({ content, annotation, color, borderColor, onShowInSidebar, highlighted, entities }: EventMarkProps) {
   const [open, setOpen] = useState(false)
   const border = borderColor ?? color
 
@@ -43,7 +44,7 @@ export function EventMark({ content, annotation, color, borderColor, onShowInSid
         </span>
       </PopoverTrigger>
       <PopoverContent className="w-72 p-3" align="start" sideOffset={6}>
-        <EventHoverPanel annotation={annotation} color={color} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
+        <EventHoverPanel annotation={annotation} color={color} entities={entities} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
       </PopoverContent>
     </Popover>
   )

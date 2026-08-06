@@ -10,6 +10,7 @@ class AnnotationNode(BaseModel):
     properties: Optional[dict] = None
     is_nickname: bool = False
     main_entity_id: Optional[int] = None
+    involved_entity_ids: list[int] = []
 
 
 class AnnotationRead(BaseModel):

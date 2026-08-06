@@ -1,4 +1,4 @@
-import type { Annotation, SidebarNavigationHandler } from "@/types"
+import type { Annotation, Entity, SidebarNavigationHandler } from "@/types"
 import { Badge } from "@/components/ui/badge"
 import { X, ArrowLeft } from "lucide-react"
 import { EditEventSection } from "./EventPanelSections/EditEventSection"
@@ -8,9 +8,10 @@ type EventHoverPanelProps = {
   color: string
   onClose: () => void
   onShowInSidebar: SidebarNavigationHandler
+  entities?: Entity[]
 }
 
-export function EventHoverPanel({ annotation, color, onClose, onShowInSidebar }: EventHoverPanelProps) {
+export function EventHoverPanel({ annotation, color, onClose, onShowInSidebar, entities }: EventHoverPanelProps) {
   const node = annotation.event
   if (!node) return null
 
@@ -50,6 +51,7 @@ export function EventHoverPanel({ annotation, color, onClose, onShowInSidebar }:
       <EditEventSection
         event={node}
         span={annotation}
+        entities={entities}
       />
 
       <div className="flex gap-1 pt-1 border-t">

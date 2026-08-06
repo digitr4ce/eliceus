@@ -128,6 +128,7 @@ export function AnnotatedSpan({
             <EventHoverPanel
               annotation={annotation}
               color={color}
+              entities={entities}
               onClose={() => setOpen(false)}
               onShowInSidebar={onShowInSidebar}
             />
@@ -275,7 +276,7 @@ export function AnnotatedSpan({
             {active.entity ? (
               <EntityHoverPanel annotation={active} color={activeColor} entities={entities} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
             ) : active.event ? (
-              <EventHoverPanel annotation={active} color={activeColor} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
+              <EventHoverPanel annotation={active} color={activeColor} entities={entities} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
             ) : active.relation_info ? (
               <RelationHoverPanel annotation={active} color={activeColor} entities={entities} events={events} relationTypeColors={relationTypeColors} onClose={() => setOpen(false)} onShowInSidebar={onShowInSidebar} />
             ) : null}

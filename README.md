@@ -30,6 +30,7 @@ docker compose -f docker-compose.local.yml up -d
 ```bash
 cd be
 poetry install
+poetry run alembic upgrade head
 poetry run uvicorn app.main:app --reload
 ```
 

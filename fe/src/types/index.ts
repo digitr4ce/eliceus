@@ -39,7 +39,15 @@ export type {
 export type { Span } from "./span"
 export type { LinkCreate, Link } from "./link"
 export type { GraphNode, GraphEdge, GraphExport, GraphNodeData } from "./graph"
-export type { ExtractionResult, ExtractionSaveSummary, ChatMessage, UseChatOptions } from "./ai"
+export type {
+  ExtractionResult,
+  ExtractionSaveSummary,
+  ChatMessage,
+  UseChatOptions,
+  EntityFollowUpItem,
+  SingleEventFollowUpResult,
+  EntityFollowUpBatchResponse,
+} from "./ai"
 export type { Annotation, AnnotationNode, AliasInfo, VisibleTypes, SpanLayer, CombinedSegment } from "./annotation"
 
 export type Entity = KnowledgeNode

@@ -82,6 +82,7 @@ Root `.env` (copy from `env.example`):
 | `PUT` | `/collections/{id}` | Update collection (AI config, prompt config) |
 | `DELETE` | `/collections/{id}` | Delete collection |
 | `POST` | `/collections/{id}/extract` | Run AI extraction on a document part |
+| `POST` | `/collections/{id}/extract/entity-follow-up` | Agentic follow-up: find/link entities for events (batch `event_ids`) |
 | `POST` | `/collections/{id}/chat/stream` | Stream chat with RAG (optional `document_part_id`, `top_k`) |
 
 ### Documents (`/collections/{id}/documents`)
@@ -196,6 +197,11 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - **ChatWidget** (`components/dashboard/ChatWidget/ChatWidget.tsx`): Floating chat bubble (bottom-right) that expands into a card with message history and input. Always visible. Shows collection name in title. Uses `useChat` hook (`hooks/useChat.ts`) for SSE streaming. Supports collection/document/part scoping via Select dropdowns. Local scope state initializes from props but stays independent — user's chat scope selection won't be overridden when navigating the main view.
 - **SemanticView** (`components/dashboard/SemanticView/`): Semantic search + embeddings management. `CollectionEmptyState` extracted for no-collection state. `DocumentEmbeddingList` folder contains sub-components (`DocRow`, `PartRow`, `DocumentSelect`, `EmptyState` from `components/ui/`). Uses `EmbeddingConfigDialog` for model config.
 - **Embedding error handling**: Failed embeddings store error message in `embedding_error` on `DocumentPart`. UI shows "Errors" scope to display and retry failed parts. `AlertCircle` icon marks errored parts.
+- **Event involved-entity management**: Events track involved entities via `involved_entity_ids` (INVOLVES edges). `EventDialog` uses multi-select chips (replaced from/to entity selects); the event popover's `EditEventSection` shows involved-entity badges plus an "Entities" manage toggle; the sidebar Events section has a `+` button per event opening an inline "Involved Entities" manager. All save via `useUpdateEventMutation({ id, payload: { involved_entity_ids } })`.
+- **Events-without-entities banner** (`SidebarPanel`): `eventsWithEntity` is built from annotations AND `links` where `relation === "INVOLVES" && from_type === "Event"`. Events with no linked entity show an amber `AlertCircle` tooltip and a banner with "Fix all" (batch) + "Find entities" (single) buttons. Buttons show a `Loader2` spinner while the follow-up mutation runs. **Gotcha**: derive `findingEntitiesEventId` from the mutation's `isPending` (Dashboard) — TanStack keeps `variables` set after the mutation settles, leaving the buttons stuck disabled showing `...`.
+- **Entity follow-up debug panel**: `Dashboard` holds `followUpDebug` (`{ results: [{ eventLabel, entities_found, entities }] }`) rendered in the sidebar as a dismissible "Find Entities (N events)" box. Handlers `handleFindEntities` (single) and `handleFindEntitiesBatch` (`Array<{ eventId, partId }>`). Found entities show type/role and a ✓ when already existing (`is_new === false`).
+- **Sidebar part filters default ON**: the "only show in current part" checkboxes in `SidebarPanel` default to `true`.
+- **DocumentViewer** passes `key={selectedPart.id}` to `SpanHighlight` so it re-mounts cleanly on part change (prevents stale highlight/duplicated text).
 
 ### ESLint (eslint-plugin-react-hooks v7)
 
@@ -210,7 +216,7 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 
 - **Collapsible flex-grow**: When sections should expand to fill freed space when siblings collapse, use `flex min-h-0 flex-col` on the Collapsible wrapper with conditional `flex-1` (open) or `flex-[0_0_auto]` (closed). The parent container must be `flex min-h-0 flex-col overflow-hidden`.
 - **AnnotateView** (`components/dashboard/AnnotateView/AnnotateView.tsx`): Dual-panel layout (Manual Annotation + AI Extractions) with stacked or side-by-side modes. Each panel is independently collapsible; collapsed panels shrink to header-only while open panels fill remaining space.
-- **SidebarPanel** (`components/dashboard/SidebarPanel/SidebarPanel.tsx`): Select dropdown switches between "Nodes & Edges" (collapsible Spans/Entities/Events sections), "AI Config", and "Prompts" views.
+- **SidebarPanel** (`components/dashboard/SidebarPanel/SidebarPanel.tsx`): Select dropdown switches between "Nodes & Edges" (collapsible Spans/Entities/Events/Relations sections), "AI Config", "UX Config", and "Prompts" views. The Events section includes the "N events without entities" banner with "Fix all"/"Find entities" buttons and a per-event `+` button for managing involved entities.
 
 ### Reusable UI Components
 
@@ -243,6 +249,12 @@ API keys are encrypted with Fernet (`core/crypto.py`) and stored in the Collecti
 - API key encryption uses Fernet (`core/crypto.py`): `encrypt_api_key()`, `decrypt_api_key()`, `mask_api_key()`.
 - `ENCRYPTION_KEY` env var is required — configured in Docker Compose and `env.example`.
 - **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` accept and persist these. A single `fetch_graph` function handles both filtered and unfiltered queries: fetches all AGE nodes to build an `age_to_rel_id` mapping, converts edge endpoints, filters by type-specific scoped ID sets from the relational DB. Node IDs are prefixed by type (e.g., `Entity-3`, `Event-3`) to avoid collisions between entity/event/document sequences. `exec_cypher` must call `.all()` to consume results — AGE writes silently fail otherwise.
+- **Entity follow-up (agentic)**: `POST /collections/{id}/extract/entity-follow-up` takes `{ document_part_id, event_ids: [...] }` (batch) and returns `EntityFollowUpBatchResponse` with `total_entities_found` + per-event `results[]` (each with `entities_found`, `entities[]` of `{label, type, role, start_offset, end_offset, is_new}`, and `error` on failure). `run_entity_follow_up` → `_run_single_event_follow_up` sends ±200 chars around each event's span to the LLM (`with_structured_output`), dedupes entities by exact label within the collection (reuses existing, `is_new: false`), creates new ones via `create_entity_from_span`, and links via `create_event_involves`.
+- **INVOLVES is returned by `/links/collections/{id}`** — it was removed from `_STRUCTURAL_EDGES` so the FE can compute which events have entities (`link.from_type === "Event"`). **ID-collision fix in `fetch_relations_for_collection`**: edge endpoint types/labels are resolved via `age_to_type` (AGE internal id → node label), not relational ID with Entity-first lookup — Entity #N and Event #N share the relational ID sequence, which previously made every endpoint resolve as `"Entity"` (so INVOLVES never matched `from_type === "Event"`).
+- **Involved entities on events**: `involved_entity_ids` accepted by `EventFromSpanCreate`/`EventUpdate`; `update_event` diffs current vs new INVOLVES edges (create via `create_event_involves`, remove via `delete_event_involves`). `get_involved_entity_ids_for_event` reads them. Annotation endpoints (`spans.py`, `annotations.py`) set `involved_entity_ids` on the event `AnnotationNode`.
+- **Offset computation**: `_compute_offsets` returns `(results, skipped)` — unlocatable labels are skipped instead of creating spans with `start_offset=0`. Uses `_find_label_in_body` (context sliding-window LCS) + `_fold_confusables` (Romanian `ţ/ş/ã`). Streaming repairs LLM JSON via `_repair_json_text`/`_fix_unescaped_quotes`.
+- **Commit strategy**: `create_entity_from_span`/`create_event_from_span` `flush()` (not `commit()`); callers commit (endpoints, `save_extraction_results`). `save_extraction_results` auto-creates missing entity/event nodes for relation endpoints and returns `entities_skipped_labels`/`events_skipped_labels`. Use `from sqlmodel import select` (not `sqlalchemy`) in services.
+- **Document-scoped graph filtering**: `fetch_graph` with a `document_id` also pulls in events via `OCCURS_IN` and their connected entities so the filtered graph includes relevant event/entity nodes.
 
 ## Migrations
 

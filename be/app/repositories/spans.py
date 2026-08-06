@@ -89,6 +89,11 @@ async def list_annotations_for_document(
                 properties=event.properties,
             )
 
+    if event_ids:
+        for eid in event_ids:
+            entity_ids_list = await graph_repo.get_involved_entity_ids_for_event(session, eid)
+            if entity_ids_list and eid in events_map:
+                events_map[eid].involved_entity_ids = entity_ids_list
 
     alias_map: dict[int, tuple[bool, int | None]] = {}
     for eid in entity_ids:

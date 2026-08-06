@@ -77,6 +77,8 @@ class SaveExtractionResponse(BaseModel):
     entities_created: int
     events_created: int
     events_skipped: list[SkippedEventInfo]
+    entities_skipped_labels: list[str] = []
+    events_skipped_labels: list[str] = []
     relations_created: int
     relations_skipped: list[str] = []
 
@@ -97,11 +99,28 @@ class ChatStreamEvent(BaseModel):
     content: str
 
 
+class EntityFollowUpItem(BaseModel):
+    label: str
+    type: str = ""
+    role: str = ""
+    start_offset: int | None = None
+    end_offset: int | None = None
+    is_new: bool = True
+
+
 class EntityFollowUpRequest(BaseModel):
     document_part_id: int
+    event_ids: list[int]
+
+
+class SingleEventFollowUpResult(BaseModel):
     event_id: int
-
-
-class EntityFollowUpResponse(BaseModel):
-    entities_found: int
     event_label: str
+    entities_found: int
+    entities: list[EntityFollowUpItem] = Field(default_factory=list)
+    error: str | None = None
+
+
+class EntityFollowUpBatchResponse(BaseModel):
+    total_entities_found: int
+    results: list[SingleEventFollowUpResult]

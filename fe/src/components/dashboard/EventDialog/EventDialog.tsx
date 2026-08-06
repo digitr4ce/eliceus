@@ -17,13 +17,6 @@ import {
 import { FormField, FormGrid } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { TextPreview } from "@/components/ui/text-preview"
 import { SectionHeader } from "@/components/ui/section-header"
 import type { Entity } from "@/types"
@@ -46,8 +39,7 @@ export function EventDialog({
 }: EventDialogProps) {
   const [label, setLabel] = useState("")
   const [type, setType] = useState("")
-  const [fromEntityId, setFromEntityId] = useState("")
-  const [toEntityId, setToEntityId] = useState("")
+  const [involvedEntityIds, setInvolvedEntityIds] = useState<number[]>([])
   const [properties, setProperties] = useState<Record<string, string>>({})
   const [newPropKey, setNewPropKey] = useState("")
   const [newPropVal, setNewPropVal] = useState("")
@@ -67,15 +59,13 @@ export function EventDialog({
         label: label || null,
         type: type || null,
         properties: Object.keys(cleanProps).length ? cleanProps : null,
-        from_entity_id: fromEntityId ? Number(fromEntityId) : undefined,
-        to_entity_id: toEntityId ? Number(toEntityId) : undefined,
+        involved_entity_ids: involvedEntityIds,
       })
       toast.success("Event created.")
       onOpenChange(false)
       setLabel("")
       setType("")
-      setFromEntityId("")
-      setToEntityId("")
+      setInvolvedEntityIds([])
       setProperties({})
     } catch (error: unknown) {
       const msg = AppError.fromUnknown(error).message
@@ -113,38 +103,32 @@ export function EventDialog({
             />
           </FormField>
           {entities.length > 0 && (
-            <>
-              <FormField>
-                <Label>From Entity</Label>
-                <Select value={fromEntityId} onValueChange={setFromEntityId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select source entity" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {entities.map((e) => (
-                      <SelectItem key={e.id} value={String(e.id)}>
-                        {e.label || `Entity #${e.id}`}{e.type ? ` (${e.type})` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-              <FormField>
-                <Label>To Entity</Label>
-                <Select value={toEntityId} onValueChange={setToEntityId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select target entity" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {entities.map((e) => (
-                      <SelectItem key={e.id} value={String(e.id)}>
-                        {e.label || `Entity #${e.id}`}{e.type ? ` (${e.type})` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-            </>
+            <FormField>
+              <Label>Involved Entities</Label>
+              <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                {entities.map((e) => {
+                  const selected = involvedEntityIds.includes(e.id)
+                  return (
+                    <button
+                      key={e.id}
+                      type="button"
+                      onClick={() => setInvolvedEntityIds(
+                        selected
+                          ? involvedEntityIds.filter(id => id !== e.id)
+                          : [...involvedEntityIds, e.id]
+                      )}
+                      className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                        selected
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-muted-foreground/20 text-muted-foreground hover:border-muted-foreground/40"
+                      }`}
+                    >
+                      {e.label || `Entity #${e.id}`}{e.type ? ` (${e.type})` : ""}
+                    </button>
+                  )
+                })}
+              </div>
+            </FormField>
           )}
           <div className="space-y-2">
             <SectionHeader>Properties (optional)</SectionHeader>

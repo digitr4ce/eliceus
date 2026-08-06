@@ -128,6 +128,7 @@ export function OverlapMark({
               <EventHoverPanel
                 annotation={active}
                 color={activeColor}
+                entities={entities}
                 onClose={() => setOpen(false)}
                 onShowInSidebar={onShowInSidebar}
               />

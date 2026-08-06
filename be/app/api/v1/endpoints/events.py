@@ -9,6 +9,7 @@ from app.api.deps import (
 from app.db.db import SessionDep
 from app.models import Event, Span
 from app.repositories import events as event_repo
+from app.repositories import graph as graph_repo
 from app.schemas import EventFromSpanCreate, EventRead, EventUpdate
 from app.services import knowledge
 
@@ -43,7 +44,9 @@ async def create_event(payload: EventFromSpanCreate, session: SessionDep) -> Eve
             embedding=payload.embedding,
             from_entity_id=payload.from_entity_id,
             to_entity_id=payload.to_entity_id,
+            involved_entity_ids=payload.involved_entity_ids,
         )
+        await session.commit()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return event
@@ -71,7 +74,6 @@ async def update_event(
         span_result = await session.execute(
             select(Span).where(Span.event_id == event_id).limit(1)
         )
-        # TODO: The same searching for the collection. Find a better method.
         span = span_result.scalar_one_or_none()
         if span:
             collection = await get_collection_for_document_part_or_404(
@@ -80,6 +82,15 @@ async def update_event(
             await knowledge._ensure_type_on_collection(
                 session, collection, updates["type"], "event_types"
             )
+    if "involved_entity_ids" in updates:
+        current_ids = await graph_repo.get_involved_entity_ids_for_event(session, event_id)
+        new_ids = set(updates["involved_entity_ids"])
+        for eid in new_ids - set(current_ids):
+            await graph_repo.ensure_entity_node(session, eid)
+            await graph_repo.create_event_involves(session, event_id, eid)
+        for eid in set(current_ids) - new_ids:
+            await graph_repo.delete_event_involves(session, event_id, eid)
+        await session.commit()
     return result
 
 

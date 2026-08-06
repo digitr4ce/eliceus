@@ -27,10 +27,10 @@
 
 ### AI Extraction (MVP REQUIRED)
 
-- [ ] **AI extraction spans have wrong offsets** — LLM returns character offsets that don't match actual text positions.
-- [ ] **`_compute_offsets()` is crude** — uses `str.find()` which fails on duplicate text. Context-aware LCS matching implemented (untested). See `PLAN.md`.
-- [ ] **Agentic follow-up for events without entities** — backend endpoint + frontend button implemented (untested). See `PLAN.md`.
-- [ ] **Highlight spans are wonky** — annotations sometimes fail to clear or duplicate text. Root cause fixed (untested). See `PLAN.md`.
+- [x] **AI extraction spans have wrong offsets** — LLM returns character offsets that don't match actual text positions.
+- [X] **`_compute_offsets()` is crude** — uses `str.find()` which fails on duplicate text. Context-aware LCS matching implemented.
+- [x] **Agentic follow-up for events without entities** — backend endpoint + frontend button implemented (untested). See `PLAN.md`.
+- [X] **Highlight spans are wonky** — annotations sometimes fail to clear or duplicate text. Root cause fixed.
 
 ## Frontend
 

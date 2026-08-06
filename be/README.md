@@ -4,7 +4,7 @@
 
 ```bash
 cd be
-docker-compose up --build
+docker compose up --build
 ```
 
 API will be available at `http://localhost:8000`.

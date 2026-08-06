@@ -143,6 +143,19 @@ async def create_event_involves(
     )
 
 
+async def delete_event_involves(
+    session: AsyncSession, event_id: int, entity_id: int
+) -> None:
+    await exec_cypher(
+        session,
+        """
+        MATCH (e:Event {id: $event_id})-[r:INVOLVES]->(n:Entity {id: $entity_id})
+        DELETE r
+        """,
+        {"event_id": event_id, "entity_id": entity_id},
+    )
+
+
 async def create_relation(
     session: AsyncSession,
     from_label: str,
@@ -184,7 +197,7 @@ async def delete_relation(
 
 
 _STRUCTURAL_EDGES = {
-    "BELONGS_TO", "MENTIONS", "OCCURS_IN", "HAS_SPAN", "INVOLVES",
+    "BELONGS_TO", "MENTIONS", "OCCURS_IN", "HAS_SPAN",
     "ALIAS_OF", "EVENT_HAS_SPAN",
 }
 
@@ -242,7 +255,8 @@ async def fetch_relations_for_collection(
 
     age_to_rel: dict[int, int] = {}
     # TODO: Why do we need the type commented here?
-    node_info: dict[str, dict[int, dict]] = {}  # type → rel_id → {type, label}
+    age_to_type: dict[int, str] = {}   # age internal id → node type label
+    node_info: dict[str, dict[int, dict]] = {}  # type → rel_id → {label}
     for n in nodes_raw:
         if not isinstance(n, dict):
             continue
@@ -251,11 +265,19 @@ async def fetch_relations_for_collection(
         if rel_id is not None:
             node_type = n.get("label", "")
             age_to_rel[n["id"]] = rel_id
+            age_to_type[n["id"]] = node_type
             info = node_info.setdefault(node_type, {})
             info[rel_id] = {
-                "type": node_type,
                 "label": props.get("label") or props.get("title") or "",
             }
+
+    def _resolve_label(rel_id: int, node_type: str) -> str:
+        lbl = node_info.get(node_type, {}).get(rel_id, {}).get("label")
+        if lbl:
+            return lbl
+        if node_type == "Entity":
+            return entity_label_map.get(rel_id) or ""
+        return event_label_map.get(rel_id) or ""
 
     results = []
     seen = set()
@@ -276,26 +298,16 @@ async def fetch_relations_for_collection(
             continue
         seen.add(edge_key)
 
-        def _resolve_label(rel_id: int) -> str:
-            for info_map in (node_info.get("Entity", {}), node_info.get("Event", {})):
-                lbl = info_map.get(rel_id, {}).get("label")
-                if lbl:
-                    return lbl
-            return entity_label_map.get(rel_id) or event_label_map.get(rel_id) or ""
-
-        def _resolve_type(rel_id: int) -> str:
-            for info_map in (node_info.get("Entity", {}), node_info.get("Event", {})):
-                if rel_id in info_map:
-                    return info_map[rel_id].get("type", "")
-            return ""
+        start_type = age_to_type.get(edge.get("start_id"), "")
+        end_type = age_to_type.get(edge.get("end_id"), "")
 
         results.append({
-            "from_type": _resolve_type(start_rel_id),
+            "from_type": start_type,
             "from_id": start_rel_id,
-            "from_label": _resolve_label(start_rel_id),
-            "to_type": _resolve_type(end_rel_id),
+            "from_label": _resolve_label(start_rel_id, start_type),
+            "to_type": end_type,
             "to_id": end_rel_id,
-            "to_label": _resolve_label(end_rel_id),
+            "to_label": _resolve_label(end_rel_id, end_type),
             "relation": rel_type,
         })
 
@@ -383,6 +395,32 @@ async def fetch_graph(
                 .where(Span.event_id.isnot(None))
             )).all()
         )
+        for doc_id in scoped_doc_ids:
+            rows = await fetch_cypher(
+                session,
+                "MATCH (e:Event)-[:OCCURS_IN]->(d:Document {id: $doc_id}) RETURN DISTINCT e.id",
+                {"doc_id": doc_id},
+            )
+            for row in rows:
+                if isinstance(row, dict):
+                    val = row.get("id")
+                else:
+                    val = row
+                if val is not None:
+                    scoped_event_ids.add(int(val))
+        for doc_id in scoped_doc_ids:
+            rows = await fetch_cypher(
+                session,
+                "MATCH (e:Event)-[:OCCURS_IN]->(d:Document {id: $doc_id}) MATCH (e)-[r]-(c:Entity) RETURN DISTINCT c.id",
+                {"doc_id": doc_id},
+            )
+            for row in rows:
+                if isinstance(row, dict):
+                    val = row.get("id")
+                else:
+                    val = row
+                if val is not None:
+                    scoped_entity_ids.add(int(val))
         scoped_node_ids = scoped_coll_ids | scoped_doc_ids | scoped_entity_ids | scoped_event_ids
     else:
         scoped_node_ids = None
@@ -639,6 +677,20 @@ async def list_events_for_collection(
         .limit(limit)
     )
     return list(result.all())
+
+
+async def get_involved_entity_ids_for_event(
+    session: AsyncSession, event_id: int
+) -> list[int]:
+    rows = await fetch_cypher(
+        session,
+        """
+        MATCH (ev:Event {id: $event_id})-[:INVOLVES]->(e:Entity)
+        RETURN e.id
+        """,
+        {"event_id": event_id},
+    )
+    return [int(value) for value in rows if value is not None]
 
 
 async def list_events_involving_entity(

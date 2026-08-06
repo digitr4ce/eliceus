@@ -262,6 +262,7 @@ export function DocumentViewer({
       >
         {partAnnotations.length > 0 && selectedPart ? (
           <SpanHighlight
+            key={selectedPart.id}
             text={textBody}
             annotations={partAnnotations}
             entityTypeColors={entityTypeColors}

@@ -83,7 +83,7 @@ eliceus/
 │   │   │   │   │   └── DocumentViewer.tsx  # Part tabs, add-part button, SpanHighlight integration
 │   │   │   │   ├── EntityDialog.tsx          # Single component, no folder needed
 │   │   │   │   ├── EventDialog/
-│   │   │   │   │   └── EventDialog.tsx
+│   │   │   │   │   └── EventDialog.tsx       # Involved-entities multi-select chips (replaces from/to entity selects)
 │   │   │   │   ├── LinkDialog/
 │   │   │   │   │   └── LinkDialog.tsx
 │   │   │   │   ├── PromptConfigPanel/
@@ -103,7 +103,7 @@ eliceus/
 │   │   │   │   │   ├── OverlapMark.tsx     # Gradient-blended overlap for multiple annotations at same offset
 │   │   │   │   │   ├── AnnotatedSpan.tsx   # Grid-stacked overlay for multi-type annotation overlaps
 │   │   │   │   │   ├── EntityPanelSections/  # Alias, edit, event listings for entity popover
-│   │   │   │   │   ├── EventPanelSections/   # Edit section for event popover
+│   │   │   │   │   ├── EventPanelSections/   # EditEventSection: involved-entity badges + manage list
 │   │   │   │   │   ├── constants.ts       # BG opacity values for entity/event/relation/overlap
 │   │   │   │   │   └── utils.ts           # resolveSegments() three-pass boundary-based text→segment splitting
 │   │   │   │   ├── UXConfigPanel/
@@ -112,7 +112,7 @@ eliceus/
 │   │   │   │       ├── constants.ts
 │   │   │   │       ├── ItemCard.tsx
 │   │   │   │       ├── Section.tsx
-│   │   │   │       └── SidebarPanel.tsx    # Select dropdown for view switching
+│   │   │   │       └── SidebarPanel.tsx    # Select dropdown for view switching; events-without-entities banner + per-event involved-entity manager
 │   │   │   │   ├── GraphDetailPanel/
 │   │   │   │   │   ├── GraphDetailPanel.tsx  # Right-side slide-out panel for graph node details
 │   │   │   │   │   └── constants.ts          # NODE_TYPE_CONFIG
@@ -188,7 +188,7 @@ eliceus/
 │   │   │   ├── entities.py     # Entity CRUD queries (get, update, delete)
 │   │   │   ├── events.py       # Event CRUD queries (get, update, delete)
 │   │   │   ├── spans.py        # Span queries (document_part_id), annotations, update, get
-│   │   │   ├── graph.py        # AGE Cypher graph operations (collection-scoped, HAS_SPAN edge)
+│   │   │   ├── graph.py        # AGE Cypher graph ops; INVOLVES helpers, fetch_relations/fetch_graph
 │   │   │   └── age.py          # (legacy/alias)
 │   │   ├── schemas/
 │   │   │   ├── annotation.py    # AnnotationRead, AnnotationNode (span+entity/event)
@@ -196,7 +196,7 @@ eliceus/
 │   │   │   ├── collection.py   # CollectionCreate/Update/Read (includes entity_type_colors)
 │   │   │   ├── document_part.py # DocumentPartCreate/Update/Read
 │   │   │   ├── document.py     # DocumentReadWithParts
-│   │   │   ├── ai.py           # ExtractionRequest/Response, SaveExtractionRequest/Response (events_skipped)
+│   │   │   ├── ai.py           # ExtractionRequest/Response, SaveExtractionRequest/Response (events_skipped), entity follow-up schemas
 │   │   │   ├── embedding.py    # EmbeddingStatus, EmbeddingGenerationResult
 │   │   │   ├── span.py         # SpanCreate, SpanRead, SpanUpdate
 │   │   │   ├── entity.py       # EntityFromSpanCreate, EntityRead, EntityUpdate
@@ -246,6 +246,9 @@ eliceus/
 - **ChatWidget** (`components/dashboard/ChatWidget/ChatWidget.tsx`): Floating chat bubble (bottom-right) that expands into a card with message history and input. Uses `useChat` hook for SSE streaming. Supports collection/document/part scoping via Select dropdowns. Local scope state initializes from props but stays independent — user's chat scope selection won't be overridden when navigating the main view.
 - **SemanticView** (`components/dashboard/SemanticView/`): Semantic search + embeddings management. `CollectionEmptyState` extracted for no-collection state. `DocumentEmbeddingList` folder contains sub-components (`DocRow`, `PartRow`, `DocumentSelect`, `EmptyState` from `components/ui/`). Uses `EmbeddingConfigDialog` for model config.
 - **Embedding error handling**: Failed embeddings store error message in `embedding_error` on `DocumentPart`. UI shows "Errors" scope to display and retry failed parts. `AlertCircle` icon marks errored parts.
+- **Event involved-entity management**: Events track involved entities via `involved_entity_ids` (INVOLVES edges). `EventDialog` uses multi-select chips (replaced the old from/to entity selects); the event popover's `EditEventSection` shows involved-entity badges plus an "Entities" toggle to add/remove; the sidebar's Events section has a `+` button per event opening an inline "Involved Entities" manager. All of these save via `useUpdateEventMutation({ id, payload: { involved_entity_ids } })`.
+- **Events-without-entities banner**: The sidebar builds `eventsWithEntity` from annotations AND `links` where `relation === "INVOLVES" && from_type === "Event"`. Events with no linked entity show an amber `AlertCircle` tooltip and (when follow-up is wired up) a banner with "Fix all" (batch) and "Find entities" (single) buttons. Buttons show a `Loader2` spinner while running. **Important**: derive `findingEntitiesEventId` from the mutation's `isPending` — TanStack keeps `variables` set after the mutation settles, which would leave the buttons disabled showing `...` forever.
+- **Entity follow-up debug panel**: `Dashboard` keeps `followUpDebug` state (`{ results: [{ eventLabel, entities_found, entities }] }`), rendered in the sidebar's Events section as a dismissible "Find Entities (N events)" box listing each found entity with type/role and a ✓ when it already existed (`is_new === false`). Handlers: `handleFindEntities` (single event) and `handleFindEntitiesBatch` (`Array<{ eventId, partId }>`).
 - **SSE streaming**: Chat and extraction use raw `fetch` with `ReadableStream` for SSE, not TanStack Query. TanStack Query is for cacheable server state; streaming responses are ephemeral conversation state with incremental updates.
 - **GraphView**: React Flow visualization with collection/document filtering (Select dropdowns), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Filter controls are toggled via a Filter button. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. Nodes have type-prefixed IDs (`Entity-3`, `Event-3`) to avoid collisions. User-created relation edges are colored by relation type via `getRelationTypeColor()` with thicker strokes and labels; structural edges (`MENTIONS`, `INVOLVES`, etc.) are dimmed gray with thinner strokes and no labels. Backend uses a single `fetch_graph` function that fetches all AGE nodes, builds an age→relational ID mapping, converts edge endpoints, and filters by type-specific scoped ID sets from the relational DB.
 - **GraphDetailPanel**: Right-side slide-out panel showing node type badge (color-coded), display text, type badge, properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete).
@@ -275,6 +278,12 @@ eliceus/
 - **Embeddings**: `OpenAIEmbeddings(check_embedding_ctx_length=False)` skips tokenization and sends raw text to the API. Works for all OpenAI-compatible providers (openai_compatible, openrouter, local_llama). Google uses `GoogleGenerativeAIEmbeddings` which sends raw text natively.
 - `metadata` column on `Collection` is stored as `metadata_` in SQLModel (reserved by SQLAlchemy)
 - **AGE node metadata**: Entity/Event nodes store `label` and `type` properties; Document/Collection nodes store `title` properties. Updated `ensure_entity_node`, `ensure_event_node`, `ensure_document_node`, `ensure_collection_node` in `repositories/graph.py` to accept and persist these. Graph fetch reads display text from AGE properties first, falling back to relational SQL lookup. A single `fetch_graph` function handles both filtered and unfiltered graph queries: fetches all AGE nodes to build an age→relational ID mapping, converts edge endpoints through the map, and filters by type-specific scoped ID sets (`scoped_entity_ids`, `scoped_event_ids`, etc.) from the relational DB. Node IDs are prefixed by type to avoid collisions (e.g., `Entity-3`, `Event-3`). `exec_cypher` must consume results via `.all()` — without this, AGE writes silently fail (Cypher function executes but result cursor is never consumed).
+- **Entity follow-up (agentic)**: `POST /collections/{id}/extract/entity-follow-up` accepts `{ document_part_id, event_ids: [...] }` (batch) and returns `EntityFollowUpBatchResponse` (`total_entities_found` + per-event `results[]`). `knowledge.run_entity_follow_up` → `_run_single_event_follow_up`: takes ±200 chars around each event's span, asks the LLM for involved entities via `with_structured_output(FollowUpEntitySchema)`, dedupes by exact label within the collection (reuses the existing entity, marking `is_new: false`), creates new entities via `create_entity_from_span`, and links them with `create_event_involves`. Each result carries `error` on failure instead of raising.
+- **INVOLVES is not a structural edge for `/links`**: `INVOLVES` was removed from `_STRUCTURAL_EDGES`, so `GET /links/collections/{id}` returns event→entity INVOLVES edges (the FE uses `from_type === "Event"` to compute which events have entities). **ID-collision fix**: `fetch_relations_for_collection` resolves edge endpoint types/labels via `age_to_type` (AGE internal id → node label) rather than relational ID with Entity-first lookup — Entity #N and Event #N share the same relational ID sequence, which previously made every endpoint resolve as `"Entity"`.
+- **Involved entities on events**: `EventFromSpanCreate`/`EventUpdate` accept `involved_entity_ids`; `update_event` diffs current vs new INVOLVES edges (creates missing, deletes removed via `delete_event_involves`). `graph.get_involved_entity_ids_for_event` reads them. Annotation endpoints (`spans.py`, `annotations.py`) populate `involved_entity_ids` on the event `AnnotationNode` so FE popovers can render entity badges.
+- **Offset computation**: `_compute_offsets` now returns `(results, skipped)` — labels that can't be located in the body are reported as skipped instead of creating bogus spans with `start_offset=0`. Uses `_find_label_in_body` (context sliding-window LCS via `_find_context_window`) plus `_fold_confusables` (folds Romanian `ţ/ş/ã` variants). Streaming extraction repairs malformed LLM JSON via `_repair_json_text`/`_fix_unescaped_quotes`.
+- **Commit strategy**: `create_entity_from_span`/`create_event_from_span` use `flush()` instead of `commit()`; callers own the commit (e.g., `save_extraction_results` commits once at the end; entity/event endpoints commit after creation). `save_extraction_results` auto-creates missing entity/event nodes for relation endpoints so relations can be saved, and returns `entities_skipped_labels`/`events_skipped_labels`. Use `from sqlmodel import select` (not `sqlalchemy`) in services.
+- **Document-scoped graph filtering**: `fetch_graph` with a `document_id` also pulls in events via `OCCURS_IN` edges and their connected entities, so a document-filtered graph includes the relevant event/entity nodes.
 
 ## Commands
 

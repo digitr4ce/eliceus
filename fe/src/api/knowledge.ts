@@ -18,6 +18,7 @@ import type {
   DocumentWithParts,
   EmbeddingStatus,
   Entity,
+  EntityFollowUpBatchResponse,
   Event,
   ExtractionResult,
   ExtractionSaveSummary,
@@ -873,21 +874,21 @@ export async function saveExtraction(
 export async function runEntityFollowUp(
   collectionId: number,
   documentPartId: number,
-  eventId: number,
-): Promise<{ entities_found: number; event_label: string }> {
+  eventIds: number[],
+): Promise<EntityFollowUpBatchResponse> {
   return fetchJson(`${API_URL}/collections/${collectionId}/extract/entity-follow-up`, {
     method: "POST",
-    body: JSON.stringify({ document_part_id: documentPartId, event_id: eventId }),
+    body: JSON.stringify({ document_part_id: documentPartId, event_ids: eventIds }),
   })
 }
 
 export function useEntityFollowUpMutation(collectionId: number | null) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ documentPartId, eventId }: { documentPartId: number; eventId: number }) => {
+    mutationFn: async ({ documentPartId, eventIds }: { documentPartId: number; eventIds: number[] }) => {
       if (!collectionId) throw new Error("No collection selected")
       try {
-        return await runEntityFollowUp(collectionId, documentPartId, eventId)
+        return await runEntityFollowUp(collectionId, documentPartId, eventIds)
       } catch (error: unknown) {
         throw toAppError(error)
       }
@@ -897,6 +898,7 @@ export function useEntityFollowUpMutation(collectionId: number | null) {
       if (collectionId) {
         await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionEntities(collectionId) })
         await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionEvents(collectionId) })
+        await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.collectionRelations(collectionId) })
       }
       await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
       await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })
@@ -986,7 +988,7 @@ export function useUpdateEntityMutation() {
 export function useUpdateEventMutation() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: number; payload: { label?: string; type?: string; properties?: Record<string, unknown> } }) => {
+    mutationFn: async ({ id, payload }: { id: number; payload: { label?: string; type?: string; properties?: Record<string, unknown>; involved_entity_ids?: number[] } }) => {
       try {
         return await updateEvent(id, payload)
       } catch (error: unknown) {
@@ -995,6 +997,7 @@ export function useUpdateEventMutation() {
     },
     retry: mutationRetry,
     onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["collections"] })
       await queryClient.invalidateQueries({ queryKey: knowledgeQueryKeys.graph })
       await queryClient.invalidateQueries({ queryKey: ["documents"], predicate: (q) => q.queryKey.includes("annotations") })
       await queryClient.invalidateQueries({ queryKey: ["document-parts"], predicate: (q) => q.queryKey.includes("annotations") })

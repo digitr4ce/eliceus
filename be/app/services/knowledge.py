@@ -11,7 +11,7 @@ from langchain_community.document_loaders import (
     UnstructuredMarkdownLoader,
 )
 from langchain_core.messages import HumanMessage, SystemMessage
-from sqlalchemy import select
+from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import encrypt_value, get_decrypted
@@ -71,6 +71,7 @@ Return a JSON object with this exact structure:
 Rules:
 - The "label" field must be the EXACT text as it appears in the document — do not modify, summarize, or paraphrase
 - The "context" field should contain ~30 characters of text from the document immediately surrounding the label (before and after). This helps locate the correct occurrence when the same text appears multiple times.
+- If a label or context contains double quotes ("), escape them with a backslash (\") to produce valid JSON
 - Only extract types listed above
 - Relations should reference entity/event labels you have extracted
 - Use only relation types that are uppercase with underscores (e.g., LOCATED_IN, PART_OF, CAUSED_BY)
@@ -369,7 +370,7 @@ async def create_entity_from_span(
         start_offset=start_offset,
         end_offset=end_offset,
     )
-    await session.commit()
+    await session.flush()
     await session.refresh(entity)
     return entity
 
@@ -386,6 +387,7 @@ async def create_event_from_span(
     require_entity_overlap: bool = True,
     from_entity_id: int | None = None,
     to_entity_id: int | None = None,
+    involved_entity_ids: list[int] | None = None,
 ) -> Event:
     span = await _create_span_record(
         session,
@@ -442,12 +444,16 @@ async def create_event_from_span(
     for eid in (from_entity_id, to_entity_id):
         if eid is not None and eid not in entity_ids:
             entity_ids.append(eid)
+    if involved_entity_ids:
+        for eid in involved_entity_ids:
+            if eid not in entity_ids:
+                entity_ids.append(eid)
 
     for entity_id in entity_ids:
         await graph.ensure_entity_node(session, entity_id)
         await graph.create_event_involves(session, event.id, entity_id)
 
-    await session.commit()
+    await session.flush()
     await session.refresh(event)
     return event
 
@@ -463,8 +469,8 @@ async def save_extraction_results(
         raise ValueError("Document part not found")
 
     body = part.body or ""
-    entities_with_offsets = _compute_offsets(body, extraction.get("entities", []))
-    events_with_offsets = _compute_offsets(body, extraction.get("events", []))
+    entities_with_offsets, entities_skipped = _compute_offsets(body, extraction.get("entities", []))
+    events_with_offsets, events_skipped = _compute_offsets(body, extraction.get("events", []))
 
     entities_created = 0
     events_created = 0
@@ -515,8 +521,64 @@ async def save_extraction_results(
         except Exception:
             continue
 
+    extraction_entities = extraction.get("entities", [])
+    extraction_events = extraction.get("events", [])
+    extraction_relations = extraction.get("relations", [])
+
+    for r in extraction_relations:
+        for role in ("source", "target"):
+            label = r.get(role, "")
+            if not label or label in entity_label_to_id or label in event_label_to_id:
+                continue
+            extraction_entry, entry_is_entity = None, False
+            for e in extraction_entities:
+                if e.get("label") == label:
+                    extraction_entry, entry_is_entity = e, True
+                    break
+            if not extraction_entry:
+                for ev in extraction_events:
+                    if ev.get("label") == label:
+                        extraction_entry, entry_is_entity = ev, False
+                        break
+            if not extraction_entry:
+                continue
+            if entry_is_entity:
+                part = await document_parts.get_document_part(session, document_part_id)
+                if part and part.document_id:
+                    doc = await documents.get_document(session, part.document_id)
+                    if doc:
+                        await graph.ensure_document_node(session, part.document_id, title=doc.title)
+                entity = Entity(
+                    label=label,
+                    type=extraction_entry.get("type", ""),
+                )
+                session.add(entity)
+                await session.flush()
+                await _ensure_type_on_collection(session, collection, entity.type, "entity_types")
+                await graph.ensure_entity_node(session, entity.id, label=entity.label, type=entity.type)
+                entity_label_to_id[label] = entity.id
+                entities_created += 1
+            else:
+                part = await document_parts.get_document_part(session, document_part_id)
+                if part and part.document_id:
+                    doc = await documents.get_document(session, part.document_id)
+                    if doc:
+                        await graph.ensure_document_node(session, part.document_id, title=doc.title)
+                event = Event(
+                    label=label,
+                    type=extraction_entry.get("type", ""),
+                )
+                session.add(event)
+                await session.flush()
+                await _ensure_type_on_collection(session, collection, event.type, "event_types")
+                await graph.ensure_event_node(session, event.id, label=event.label, type=event.type)
+                if part and part.document_id:
+                    await graph.create_event_occurs_in(session, event.id, part.document_id)
+                event_label_to_id[label] = event.id
+                events_created += 1
+
     relations_skipped: list[str] = []
-    for r in extraction.get("relations", []):
+    for r in extraction_relations:
         source_id = entity_label_to_id.get(r["source"]) or event_label_to_id.get(r["source"])
         target_id = entity_label_to_id.get(r["target"]) or event_label_to_id.get(r["target"])
         if source_id is None or target_id is None:
@@ -542,10 +604,13 @@ async def save_extraction_results(
                 f"{r.get('source')} -> {r.get('target')}: {e}"
             )
 
+    await session.commit()
     return {
         "entities_created": entities_created,
         "events_created": events_created,
         "events_skipped": events_without_entities,
+        "entities_skipped_labels": entities_skipped,
+        "events_skipped_labels": events_skipped,
         "relations_created": relations_created,
         "relations_skipped": relations_skipped,
     }
@@ -614,20 +679,88 @@ async def create_link(
         )
         session.add(span)
         await session.flush()
-    await session.commit()
+    await session.flush()
+
+_CONFUSABLE_MAP = str.maketrans({
+    'ã': 'ă', 'Ã': 'Ă',
+    'ş': 'ș', 'Ş': 'Ș',
+    'ţ': 'ț', 'Ţ': 'Ț',
+})
+
+
+def _fold_confusables(text: str) -> str:
+    return text.translate(_CONFUSABLE_MAP)
+
+
+def _find_context_window(body: str, context: str) -> tuple[int, int] | None:
+    if not context:
+        return None
+    best_score = 0
+    best_pos = 0
+    window_size = len(context) + 20
+    step = max(1, len(context) // 5)
+    if len(body) <= window_size:
+        return (0, len(body))
+    for i in range(0, len(body) - min(10, len(context)) + 1, step):
+        end = min(i + window_size, len(body))
+        window = body[i:end]
+        score = _lcs_len(window, context)
+        if score > best_score:
+            best_score = score
+            best_pos = i
+    if best_score < max(len(context) * 0.4, 3):
+        return None
+    return (best_pos, min(best_pos + window_size, len(body)))
+
+
+def _find_label_in_body(
+    body: str, label: str, context: str, consumed: set[tuple[int, int]]
+) -> tuple[int, int] | None:
+    if context:
+        ctx = _find_context_window(body, context)
+        if ctx is not None:
+            ctx_start, ctx_end = ctx
+            search_area = body[ctx_start:ctx_end]
+            for match in re.finditer(re.escape(label), search_area):
+                span = (ctx_start + match.start(), ctx_start + match.end())
+                if span not in consumed:
+                    return span
+            folded_label = _fold_confusables(label)
+            if folded_label != label:
+                folded_area = _fold_confusables(search_area)
+                for match in re.finditer(re.escape(folded_label), folded_area):
+                    span = (ctx_start + match.start(), ctx_start + match.end())
+                    if span not in consumed:
+                        return span
+
+    for match in re.finditer(re.escape(label), body):
+        span = (match.start(), match.end())
+        if span not in consumed:
+            return span
+
+    folded_label = _fold_confusables(label)
+    if folded_label != label:
+        folded_body = _fold_confusables(body)
+        for match in re.finditer(re.escape(folded_label), folded_body):
+            span = (match.start(), match.end())
+            if span not in consumed:
+                return span
+
+    return None
+
 
 # TODO: This is flawed and WILL NOT result in good offsets
 def _compute_offsets(
     body: str,
     raw_items: list[dict],
-) -> list[dict]:
+) -> tuple[list[dict], list[str]]:
     """Find each item's label text in the document body and compute start/end offsets.
 
-    When the LLM provides a "context" field (surrounding text snippet), it is used to
-    score each regex match by longest-common-substring overlap with the context.
-    Otherwise falls back to sequential assignment with span deduplication.
+    Uses a sliding-window context match when available, then falls back to
+    exact regex search and confusable-folded search.
     """
     results: list[dict] = []
+    skipped: list[str] = []
     consumed: set[tuple[int, int]] = set()
     for item in raw_items:
         text = item.get("label", "")
@@ -635,39 +768,20 @@ def _compute_offsets(
             continue
         context = (item.get("context") or "").strip()
 
-        if context:
-            best_match = _best_context_match(body, text, context, consumed)
-            if best_match is not None:
-                start, end = best_match
-                consumed.add((start, end))
-                results.append({
-                    "label": text,
-                    "type": item.get("type", ""),
-                    "start_offset": start,
-                    "end_offset": end,
-                })
-                continue
-
-        # Fallback: sequential assignment with dedup
-        for match in re.finditer(re.escape(text), body):
-            span = (match.start(), match.end())
-            if span not in consumed:
-                consumed.add(span)
-                results.append({
-                    "label": text,
-                    "type": item.get("type", ""),
-                    "start_offset": match.start(),
-                    "end_offset": match.end(),
-                })
-                break
-        else:
+        best_match = _find_label_in_body(body, text, context, consumed)
+        if best_match is not None:
+            start, end = best_match
+            consumed.add((start, end))
             results.append({
                 "label": text,
                 "type": item.get("type", ""),
-                "start_offset": 0,
-                "end_offset": len(text),
+                "start_offset": start,
+                "end_offset": end,
             })
-    return results
+            continue
+
+        skipped.append(text)
+    return results, skipped
 
 
 def _lcs_len(a: str, b: str) -> int:
@@ -686,24 +800,7 @@ def _lcs_len(a: str, b: str) -> int:
     return best
 
 
-def _best_context_match(
-    body: str, label: str, context: str, consumed: set[tuple[int, int]]
-) -> tuple[int, int] | None:
-    """Find the occurrence of `label` whose surrounding text best matches `context`."""
-    best_score = -1
-    best_span: tuple[int, int] | None = None
-    for match in re.finditer(re.escape(label), body):
-        span = (match.start(), match.end())
-        if span in consumed:
-            continue
-        ctx_start = max(0, match.start() - 40)
-        ctx_end = min(len(body), match.end() + 40)
-        surrounding = body[ctx_start:ctx_end]
-        score = _lcs_len(surrounding, context)
-        if score > best_score:
-            best_score = score
-            best_span = span
-    return best_span
+
 
 
 async def run_extraction(
@@ -731,8 +828,8 @@ async def run_extraction(
     result = await structured_model.ainvoke(messages)
 
     body = part.body or ""
-    entity_results = _compute_offsets(body, [e.model_dump() for e in result.entities])
-    event_results = _compute_offsets(body, [e.model_dump() for e in result.events])
+    entity_results, _ = _compute_offsets(body, [e.model_dump() for e in result.entities])
+    event_results, _ = _compute_offsets(body, [e.model_dump() for e in result.events])
 
     return {
         "entities": entity_results,
@@ -746,6 +843,77 @@ async def run_extraction(
             for r in result.relations
         ],
     }
+
+
+def _repair_json_text(text: str) -> str | None:
+    try:
+        json.loads(text)
+        return text
+    except json.JSONDecodeError:
+        pass
+
+    md_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
+    if md_match:
+        candidate = md_match.group(1).strip()
+        try:
+            json.loads(candidate)
+            return candidate
+        except json.JSONDecodeError:
+            pass
+
+    brace_match = re.search(r"\{[\s\S]*\}", text)
+    if brace_match:
+        candidate = brace_match.group(0)
+        try:
+            json.loads(candidate)
+            return candidate
+        except json.JSONDecodeError:
+            pass
+
+        repaired = _fix_unescaped_quotes(candidate)
+        try:
+            json.loads(repaired)
+            return repaired
+        except json.JSONDecodeError:
+            pass
+
+    return None
+
+
+def _fix_unescaped_quotes(text: str) -> str:
+    result = []
+    in_string = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and in_string:
+            result.append(ch)
+            if i + 1 < len(text):
+                i += 1
+                result.append(text[i])
+            i += 1
+            continue
+        if ch == '"':
+            if not in_string:
+                in_string = True
+                result.append(ch)
+            else:
+                j = i + 1
+                while j < len(text) and text[j] in " \t\n\r":
+                    j += 1
+                if j < len(text) and text[j] in ":,}]":
+                    in_string = False
+                    result.append(ch)
+                elif j >= len(text):
+                    in_string = False
+                    result.append(ch)
+                else:
+                    result.append('\\"')
+            i += 1
+            continue
+        result.append(ch)
+        i += 1
+    return "".join(result)
 
 
 async def run_extraction_stream(
@@ -789,27 +957,21 @@ async def run_extraction_stream(
         return
 
     # Parse the accumulated text as JSON
-    try:
-        parsed = json.loads(accumulated)
-    except json.JSONDecodeError:
-        json_match = re.search(r"\{[\s\S]*\}", accumulated)
-        if json_match:
-            try:
-                parsed = json.loads(json_match.group(0))
-            except json.JSONDecodeError:
-                yield ExtractionStreamEvent(
-                    type="error", data="LLM response is not valid JSON"
-                )
-                return
-        else:
-            yield ExtractionStreamEvent(
-                type="error", data="LLM response is not valid JSON"
-            )
-            return
+    repaired = _repair_json_text(accumulated)
+    if repaired is None:
+        yield ExtractionStreamEvent(
+            type="error", data="LLM response is not valid JSON"
+        )
+        return
+    parsed = json.loads(repaired)
 
+    entity_results, entity_skipped = _compute_offsets(body, parsed.get("entities", []))
+    event_results, event_skipped = _compute_offsets(body, parsed.get("events", []))
     result_data = {
-        "entities": _compute_offsets(body, parsed.get("entities", [])),
-        "events": _compute_offsets(body, parsed.get("events", [])),
+        "entities": entity_results,
+        "events": event_results,
+        "entities_skipped_labels": entity_skipped,
+        "events_skipped_labels": event_skipped,
         "relations": parsed.get("relations", []),
     }
     yield ExtractionStreamEvent(type="result", data=json.dumps(result_data))
@@ -848,9 +1010,9 @@ def _build_extraction_messages(collection: Collection, document_text: str) -> li
     ]
 
 
-FOLLOW_UP_SYSTEM_PROMPT = """You are a knowledge graph extraction assistant. Given an event described in a text snippet, identify the entities mentioned in or near the event. Return a JSON object with entities found."""
+FOLLOW_UP_SYSTEM_PROMPT = """You are a knowledge graph extraction assistant. Given an event described in a text snippet, identify the entities that participate in the event — who performed the action, to whom or what, where, when. Return a JSON object with entities found."""
 
-FOLLOW_UP_USER_TEMPLATE = """Analyze the following text snippet and identify all entities (people, organizations, locations, dates, concepts, etc.) that are mentioned.
+FOLLOW_UP_USER_TEMPLATE = """Analyze the following event and its surrounding context. Identify the entities that are directly involved in or related to this specific event.
 
 ## Event Text
 {{event_text}}
@@ -862,49 +1024,66 @@ FOLLOW_UP_USER_TEMPLATE = """Analyze the following text snippet and identify all
 Return a JSON object with this exact structure:
 {
   "entities": [
-    {"label": "exact text from document", "type": "entity type", "context": "surrounding text snippet"}
+    {
+      "label": "exact text from document",
+      "type": "entity type",
+      "role": "role in the event (subject/object/location/time/instrument)",
+      "context": "surrounding text snippet"
+    }
   ]
 }
 
 Rules:
-- The "label" field must be the EXACT text as it appears in the context — do not modify, summarize, or paraphrase
+- The "label" field must be the EXACT text as it appears in the context
 - The "context" field should contain ~30 characters of text immediately surrounding the label
-- Include ALL entities mentioned, not just the most important ones
+- Only include entities that are DIRECTLY involved in or related to this specific event
+- Include the participant(s) who perform the action (subject), who or what it is done to (object), where it happens (location), when (time)
+- DO NOT include the event text itself as an entity
 - If no entities found, return an empty array"""
 
 
+class FollowUpEntityItem(BaseModel):
+    label: str
+    type: str = ""
+    role: str = ""
+    context: str = ""
+
+
 class FollowUpEntitySchema(BaseModel):
-    entities: list = Field(default_factory=list)
+    entities: list[FollowUpEntityItem] = Field(default_factory=list)
 
 
-async def run_entity_follow_up(
+async def _run_single_event_follow_up(
     session: AsyncSession,
     collection: Collection,
     document_part_id: int,
     event_id: int,
+    part: DocumentPart,
+    body: str,
 ) -> dict:
-    part = await document_parts.get_document_part(session, document_part_id)
-    if not part:
-        raise ValueError("Document part not found")
-
     event = await events_repo.get_event(session, event_id)
     if not event:
-        raise ValueError("Event not found")
+        return {
+            "event_id": event_id,
+            "event_label": "",
+            "entities_found": 0,
+            "entities": [],
+            "error": "Event not found",
+        }
 
     event_span = await session.exec(
         select(Span).where(Span.event_id == event_id, Span.document_part_id == document_part_id).limit(1)
     )
     span = event_span.first()
     if not span:
-        raise ValueError("Event span not found")
+        return {
+            "event_id": event_id,
+            "event_label": event.label or "",
+            "entities_found": 0,
+            "entities": [],
+            "error": "Event span not found in this document part",
+        }
 
-    api_key = get_decrypted(collection.encrypted_api_key)
-    if not api_key and collection.provider not in ("local_llama",):
-        raise ValueError("API key not configured for this collection")
-
-    body = part.body or ""
-
-    # Extract surrounding context for the LLM
     ctx_start = max(0, span.start_offset - 200)
     ctx_end = min(len(body), span.end_offset + 200)
     event_text = body[span.start_offset:span.end_offset]
@@ -921,6 +1100,16 @@ async def run_entity_follow_up(
         HumanMessage(content=user_prompt),
     ]
 
+    api_key = get_decrypted(collection.encrypted_api_key)
+    if not api_key and collection.provider not in ("local_llama",):
+        return {
+            "event_id": event_id,
+            "event_label": event.label or "",
+            "entities_found": 0,
+            "entities": [],
+            "error": "API key not configured",
+        }
+
     model = get_chat_model(
         provider=collection.provider,
         model=collection.model,
@@ -928,33 +1117,114 @@ async def run_entity_follow_up(
         endpoint=collection.endpoint or None,
     )
     structured_model = model.with_structured_output(FollowUpEntitySchema)
-    result = await structured_model.ainvoke(messages)
+    try:
+        result = await structured_model.ainvoke(messages)
+    except Exception as e:
+        logger.exception("Entity follow-up LLM call failed for event %d", event_id)
+        return {
+            "event_id": event_id,
+            "event_label": event.label or "",
+            "entities_found": 0,
+            "entities": [],
+            "error": str(e),
+        }
 
-    entities_with_offsets = _compute_offsets(body, result.entities)
+    raw_items = [
+        {"label": e.label, "type": e.type, "context": e.context}
+        for e in result.entities
+        if e.label.lower() != event.label.lower()
+    ]
+    entities_with_offsets, _ = _compute_offsets(body, raw_items)
 
     entities_created = 0
+    result_entities: list[dict] = []
     for e in entities_with_offsets:
         try:
-            entity = await create_entity_from_span(
-                session=session,
-                document_part_id=document_part_id,
-                start_offset=e["start_offset"],
-                end_offset=e["end_offset"],
-                text=e["label"],
-                label=e["label"],
-                type=e["type"],
-                properties=None,
-                embedding=None,
+            label = e["label"]
+            is_new = True
+            existing = await session.exec(
+                select(Entity).where(
+                    Entity.label == label,
+                    Entity.id.in_(
+                        select(Span.entity_id).where(
+                            Span.document_part_id.in_(
+                                select(DocumentPart.id).where(
+                                    DocumentPart.document_id.in_(
+                                        select(Document.id).where(
+                                            Document.collection_id == collection.id
+                                        )
+                                    )
+                                )
+                            ),
+                            Span.entity_id.isnot(None),
+                        )
+                    ),
+                )
             )
+            existing_entity = existing.first()
+            if existing_entity is not None:
+                entity = existing_entity
+                is_new = False
+            else:
+                entity = await create_entity_from_span(
+                    session=session,
+                    document_part_id=document_part_id,
+                    start_offset=e["start_offset"],
+                    end_offset=e["end_offset"],
+                    text=label,
+                    label=label,
+                    type=e["type"],
+                    properties=None,
+                    embedding=None,
+                )
             await graph.create_event_involves(session, event_id, entity.id)
             entities_created += 1
-        except Exception:
+            result_entities.append({
+                "label": label,
+                "type": e.get("type", ""),
+                "role": e.get("role", ""),
+                "start_offset": e.get("start_offset"),
+                "end_offset": e.get("end_offset"),
+                "is_new": is_new,
+            })
+        except Exception as exc:
+            logger.exception("Failed to create entity '%s' for event %d", e.get("label"), event_id)
             continue
+
+    return {
+        "event_id": event_id,
+        "event_label": event.label or "",
+        "entities_found": entities_created,
+        "entities": result_entities,
+        "error": None,
+    }
+
+
+async def run_entity_follow_up(
+    session: AsyncSession,
+    collection: Collection,
+    document_part_id: int,
+    event_ids: list[int],
+) -> dict:
+    part = await document_parts.get_document_part(session, document_part_id)
+    if not part:
+        raise ValueError("Document part not found")
+
+    body = part.body or ""
+    results: list[dict] = []
+    total_entities = 0
+
+    for event_id in event_ids:
+        r = await _run_single_event_follow_up(
+            session, collection, document_part_id, event_id, part, body
+        )
+        total_entities += r["entities_found"]
+        results.append(r)
 
     await session.commit()
     return {
-        "entities_found": entities_created,
-        "event_label": event.label,
+        "total_entities_found": total_entities,
+        "results": results,
     }
 
 

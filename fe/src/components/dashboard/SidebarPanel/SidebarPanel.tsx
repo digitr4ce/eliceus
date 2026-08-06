@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
-import { Settings, FileText, Layers, Palette, AlertCircle } from "lucide-react"
+import { Settings, FileText, Layers, Palette, AlertCircle, Plus, X, Loader2 } from "lucide-react"
+
+import { useUpdateEventMutation } from "@/api/knowledge"
 
 import { AIConfigPanel } from "@/components/dashboard/AIConfigPanel/AIConfigPanel"
 import { UXConfigPanel } from "@/components/dashboard/UXConfigPanel/UXConfigPanel"
@@ -40,7 +42,10 @@ type SidebarPanelProps = {
   onDeleteLink?: (link: Link) => void
   onEditLink?: (link: Link) => void
   onFindEntities?: (eventId: number, partId: number) => void
+  onFindEntitiesBatch?: (eventIds: Array<{ eventId: number; partId: number }>) => void
   findingEntitiesEventId?: number | null
+  followUpDebug?: { results: Array<{ eventLabel: string; entities_found: number; entities: Array<{ label: string; type: string; role?: string; is_new?: boolean }> }> } | null
+  onClearFollowUpDebug?: () => void
 }
 
 export function SidebarPanel({
@@ -58,20 +63,25 @@ export function SidebarPanel({
   onAutoSwitchPartsChange,
   highlightedListItem,
   isSaving,
-  onDeleteLink,
-  onEditLink,
-  onFindEntities,
-  findingEntitiesEventId,
-}: SidebarPanelProps) {
+   onDeleteLink,
+   onEditLink,
+   onFindEntities,
+   onFindEntitiesBatch,
+   findingEntitiesEventId,
+   followUpDebug,
+   onClearFollowUpDebug,
+ }: SidebarPanelProps) {
   const [view, setView] = useState<SidebarView>("nodes")
   const [spansOpen, setSpansOpen] = useState(true)
   const [entitiesOpen, setEntitiesOpen] = useState(true)
   const [eventsOpen, setEventsOpen] = useState(true)
   const [relationsOpen, setRelationsOpen] = useState(true)
-  const [filterSpansToPart, setFilterSpansToPart] = useState(false)
-  const [filterEntitiesToPart, setFilterEntitiesToPart] = useState(false)
-  const [filterEventsToPart, setFilterEventsToPart] = useState(false)
-  const [filterRelationsToPart, setFilterRelationsToPart] = useState(false)
+  const [filterSpansToPart, setFilterSpansToPart] = useState(true)
+  const [filterEntitiesToPart, setFilterEntitiesToPart] = useState(true)
+  const [filterEventsToPart, setFilterEventsToPart] = useState(true)
+  const [filterRelationsToPart, setFilterRelationsToPart] = useState(true)
+  const [managingEventId, setManagingEventId] = useState<number | null>(null)
+  const updateEventMutation = useUpdateEventMutation()
 
   const entityPartIds = new Map<number, Set<number>>()
   const eventPartIds = new Map<number, Set<number>>()
@@ -92,9 +102,25 @@ export function SidebarPanel({
       eventsWithEntity.add(ann.event.id)
     }
   }
+  for (const link of links) {
+    if (link.relation === "INVOLVES" && link.from_type === "Event") {
+      eventsWithEntity.add(link.from_id)
+    }
+  }
+
+  const userLinks = links.filter((l) => l.relation !== "INVOLVES")
+
+  const eventInvolvedEntities = new Map<number, Array<{ id: number; label: string }>>()
+  for (const link of links) {
+    if (link.relation === "INVOLVES" && link.from_type === "Event" && link.to_type === "Entity") {
+      const list = eventInvolvedEntities.get(link.from_id) ?? []
+      list.push({ id: link.to_id, label: link.to_label })
+      eventInvolvedEntities.set(link.from_id, list)
+    }
+  }
 
   const relationPartIds = new Map<string, Set<number>>()
-  for (const link of links) {
+  for (const link of userLinks) {
     const key = `${link.from_id}-${link.to_id}-${link.relation}`
     const fromIds = link.from_type === "Entity" ? entityPartIds.get(link.from_id) : eventPartIds.get(link.from_id)
     const toIds = link.to_type === "Entity" ? entityPartIds.get(link.to_id) : eventPartIds.get(link.to_id)
@@ -120,11 +146,11 @@ export function SidebarPanel({
     : events
 
   const filteredLinks = filterRelationsToPart && selectedPartId !== null
-    ? links.filter((link) => {
+    ? userLinks.filter((link) => {
         const key = `${link.from_id}-${link.to_id}-${link.relation}`
         return relationPartIds.get(key)?.has(selectedPartId)
       })
-    : links
+    : userLinks
 
   useEffect(() => {
     if (!highlightedListItem) return
@@ -270,42 +296,157 @@ export function SidebarPanel({
                   const firstMissing = missingEntities[0]
                   return (
                     <>
-                      {missingEntities.length > 0 && onFindEntities && (
-                        <div className="flex items-center justify-between rounded-md border border-amber-300 bg-amber-50/50 px-2 py-1.5 text-[11px]">
-                          <span className="text-amber-700">
-                            {missingEntities.length} event{missingEntities.length > 1 ? "s" : ""} without entities
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-5 text-[10px] px-1.5"
-                            disabled={findingEntitiesEventId !== null}
-                            onClick={() => onFindEntities(firstMissing.eventId, firstMissing.partId)}
-                          >
-                            {findingEntitiesEventId !== null ? "..." : "Find entities"}
-                          </Button>
+                      {missingEntities.length > 0 && (onFindEntities || onFindEntitiesBatch) && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between rounded-md border border-amber-300 bg-amber-50/50 px-2 py-1.5 text-[11px]">
+                            <span className="text-amber-700">
+                              {missingEntities.length} event{missingEntities.length > 1 ? "s" : ""} without entities
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {missingEntities.length > 1 && onFindEntitiesBatch && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-5 text-[10px] px-1.5"
+                                  disabled={findingEntitiesEventId !== null}
+                                  onClick={() => onFindEntitiesBatch(missingEntities)}
+                                >
+                                  {findingEntitiesEventId !== null ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : "Fix all"}
+                                </Button>
+                              )}
+                              {onFindEntities && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-5 text-[10px] px-1.5"
+                                  disabled={findingEntitiesEventId !== null}
+                                  onClick={() => onFindEntities(firstMissing.eventId, firstMissing.partId)}
+                                >
+                                  {findingEntitiesEventId !== null ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : "Find entities"}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {followUpDebug && (
+                        <div className="rounded-md border bg-card p-2 text-[11px] space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium text-muted-foreground">
+                              Find Entities ({followUpDebug.results.length} event{followUpDebug.results.length > 1 ? "s" : ""})
+                            </span>
+                            <button
+                              className="text-[10px] text-muted-foreground hover:text-foreground"
+                              onClick={onClearFollowUpDebug}
+                            >
+                              ×
+                            </button>
+                          </div>
+                          {followUpDebug.results.map((res, ri) => (
+                            <div key={ri} className="space-y-0.5">
+                              <div className="text-[10px] font-medium text-muted-foreground flex items-center gap-1">
+                                <span>#{res.eventLabel}</span>
+                                <span className="text-[9px]">({res.entities_found} found)</span>
+                              </div>
+                              {res.entities.length === 0 ? (
+                                <div className="text-[10px] text-muted-foreground pl-1">No entities found.</div>
+                              ) : (
+                                res.entities.map((e, i) => (
+                                  <div key={i} className="flex items-center gap-1 pl-1.5">
+                                    <span className="text-xs">{e.label}</span>
+                                    <span className="text-[9px] text-muted-foreground">
+                                      {e.type}{e.role ? ` (${e.role})` : ""}{e.is_new === false ? " ✓" : ""}
+                                    </span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          ))}
                         </div>
                       )}
                       {filteredEvents.map(event => {
                         const hasEntity = eventsWithEntity.has(event.id)
+                        const involvedEntities = eventInvolvedEntities.get(event.id)
+                        const managing = managingEventId === event.id
                         return (
-                          <div key={event.id} className="flex items-center gap-1">
-                            <ItemCard
-                              id={event.id}
-                              label={event.label || "Unnamed"}
-                              subtitle={event.type || "Unspecified"}
-                              onClick={() => onNavigateToItem("event", event.id)}
-                              dataItemId={`event-${event.id}`}
-                            />
-                            {!hasEntity && (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 cursor-help" />
-                                </TooltipTrigger>
-                                <TooltipContent side="left">
-                                  This event has no linked entity.
-                                </TooltipContent>
-                              </Tooltip>
+                          <div key={event.id}>
+                            <div className="flex items-center gap-1">
+                              <div className="flex-1 min-w-0">
+                                <ItemCard
+                                  id={event.id}
+                                  label={event.label || "Unnamed"}
+                                  subtitle={event.type || "Unspecified"}
+                                  onClick={() => onNavigateToItem("event", event.id)}
+                                  dataItemId={`event-${event.id}`}
+                                />
+                                {involvedEntities && involvedEntities.length > 0 && (
+                                  <div className="mt-0.5 px-2.5 text-[10px] text-muted-foreground">
+                                    entities: {involvedEntities.map(e => e.label).join(", ")}
+                                  </div>
+                                )}
+                              </div>
+                              {!hasEntity && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 cursor-help" />
+                                  </TooltipTrigger>
+                                  <TooltipContent side="left">
+                                    This event has no linked entity.
+                                  </TooltipContent>
+                                </Tooltip>
+                              )}
+                              <button
+                                className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-accent"
+                                onClick={() => setManagingEventId(managing ? null : event.id)}
+                                title="Manage involved entities"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+                            {managing && (
+                              <div className="mt-1 rounded-md border bg-card p-1.5 space-y-0.5 max-h-40 overflow-y-auto">
+                                <div className="flex items-center justify-between px-1 pb-0.5">
+                                  <span className="text-[10px] font-medium text-muted-foreground">Involved Entities</span>
+                                  <button
+                                    className="text-muted-foreground hover:text-foreground"
+                                    onClick={() => setManagingEventId(null)}
+                                  >
+                                    <X className="h-2.5 w-2.5" />
+                                  </button>
+                                </div>
+                                {entities.length === 0 ? (
+                                  <div className="px-1 text-[10px] text-muted-foreground">No entities yet.</div>
+                                ) : (
+                                  entities.map((entity) => {
+                                    const isInvolved = involvedEntities?.some(e => e.id === entity.id) ?? false
+                                    return (
+                                      <button
+                                        key={entity.id}
+                                        type="button"
+                                        onClick={() => {
+                                          const current = involvedEntities?.map(e => e.id) ?? []
+                                          const next = isInvolved
+                                            ? current.filter(id => id !== entity.id)
+                                            : [...current, entity.id]
+                                          updateEventMutation.mutate({
+                                            id: event.id,
+                                            payload: { involved_entity_ids: next },
+                                          })
+                                        }}
+                                        className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[11px] text-left transition-colors ${
+                                          isInvolved
+                                            ? "bg-primary/10 text-primary"
+                                            : "text-muted-foreground hover:bg-accent"
+                                        }`}
+                                      >
+                                        <span className="text-[9px]">{isInvolved ? "✓" : "+"}</span>
+                                        {entity.label || `Entity #${entity.id}`}
+                                        {entity.type && <span className="text-muted-foreground">({entity.type})</span>}
+                                      </button>
+                                    )
+                                  })
+                                )}
+                              </div>
                             )}
                           </div>
                         )

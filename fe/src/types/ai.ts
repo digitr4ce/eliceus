@@ -35,3 +35,25 @@ export interface UseChatOptions {
   collectionId: number | null
   documentPartId?: number | null
 }
+
+export type EntityFollowUpItem = {
+  label: string
+  type: string
+  role?: string
+  start_offset?: number | null
+  end_offset?: number | null
+  is_new?: boolean
+}
+
+export type SingleEventFollowUpResult = {
+  event_id: number
+  event_label: string
+  entities_found: number
+  entities: EntityFollowUpItem[]
+  error?: string | null
+}
+
+export type EntityFollowUpBatchResponse = {
+  total_entities_found: number
+  results: SingleEventFollowUpResult[]
+}

@@ -40,6 +40,15 @@ async def list_annotations_for_part(
                 properties=event.properties,
             )
 
+    event_involves: dict[int, list[int]] = {}
+    if event_ids:
+        for eid in event_ids:
+            entity_ids_list = await graph_repo.get_involved_entity_ids_for_event(session, eid)
+            if entity_ids_list:
+                event_involves[eid] = entity_ids_list
+                if eid in events_map:
+                    events_map[eid].involved_entity_ids = entity_ids_list
+
     alias_map: dict[int, tuple[bool, int | None]] = {}
     for eid in entity_ids:
         alias_info = await graph_repo.get_alias_info(session, eid)

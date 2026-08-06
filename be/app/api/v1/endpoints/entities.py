@@ -51,6 +51,7 @@ async def create_entity(payload: EntityFromSpanCreate, session: SessionDep) -> E
             properties=payload.properties,
             embedding=payload.embedding,
         )
+        await session.commit()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return entity
