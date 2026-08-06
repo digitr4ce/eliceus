@@ -20,7 +20,7 @@ import { Filter, X } from "lucide-react"
 
 import { AppError } from "@/api/errors"
 import { useGraphQuery, useCollectionsQuery, useCollectionDocumentsQuery } from "@/api/knowledge"
-import { getLayoutedElements } from "@/components/graphLayout"
+import { computeForceLayout, STRUCTURAL_EDGES } from "@/components/graphLayout"
 import { ErrorBanner } from "@/components/ui/error-banner"
 import { LegendBadge } from "@/components/ui/legend-badge"
 import { Button } from "@/components/ui/button"
@@ -32,18 +32,14 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { GraphDetailPanel } from "@/components/dashboard/GraphDetailPanel/GraphDetailPanel"
+import { CypherQueryPanel } from "@/components/dashboard/CypherQueryPanel/CypherQueryPanel"
+import { GraphOverviewPanel } from "@/components/dashboard/GraphOverviewPanel/GraphOverviewPanel"
 import type { GraphEdge, GraphExport, GraphNode } from "@/types"
 import type { Collection, Document } from "@/types"
 import { getRelationTypeColor } from "@/lib/colors"
 import { toast } from "sonner"
 
 const FADE_OPACITY = 0.15
-
-// TODO: Extract these constants. Also, why do we keep this as a constant? What about when we will autogenerate these?
-const STRUCTURAL_EDGES = new Set([
-  "BELONGS_TO", "MENTIONS", "OCCURS_IN", "HAS_SPAN", "INVOLVES",
-  "ALIAS_OF", "EVENT_HAS_SPAN",
-])
 
 function getNodeBackground(label: GraphNode["label"]): string {
   if (label === "Document") return sky.sky3
@@ -70,6 +66,8 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
   const [showFilters, setShowFilters] = useState(false)
   const [filterCollectionId, setFilterCollectionId] = useState<number | null>(null)
   const [filterDocumentId, setFilterDocumentId] = useState<number | null>(null)
+  const [layoutVersion, setLayoutVersion] = useState(0)
+  const [cypherGraph, setCypherGraph] = useState<GraphExport | null>(null)
   const previousError = useRef<string | null>(null)
 
   const collectionsQuery = useCollectionsQuery()
@@ -106,9 +104,9 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
   }, [filterCollectionId])
 
   useEffect(() => {
-    if (!graphQuery.data) return
+    const data: GraphExport | null | undefined = cypherGraph ?? graphQuery.data
+    if (!data) return
 
-    const data: GraphExport = graphQuery.data
     const initialNodes: Node[] = data.nodes.map((n: GraphNode) => {
       const displayText = getNodeDisplayText(n)
       return {
@@ -128,19 +126,22 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
       }
     })
 
+    const edgeIdCounts = new Map<string, number>()
     const initialEdges: Edge[] = data.edges.map((e: GraphEdge) => {
       const isStructural = STRUCTURAL_EDGES.has(e.label)
       const edgeColor = isStructural
         ? slate.slate8
         : getRelationTypeColor(e.label, relationTypeColors)
+      const baseId = `${e.start_id}->${e.end_id}:${e.label}`
+      const occurrence = edgeIdCounts.get(baseId) ?? 0
+      edgeIdCounts.set(baseId, occurrence + 1)
       return {
-        id: String(e.id),
-        source: String(e.start_id),
-        target: String(e.end_id),
+        id: occurrence === 0 ? baseId : `${baseId}#${occurrence}`,
+        source: e.start_id,
+        target: e.end_id,
         // TODO: Why would we not show structural labels? Too much noise? Need to figure out how to display everything.
         label: isStructural ? "" : e.label,
         type: "smoothstep",
-        animated: !isStructural,
         style: {
           stroke: edgeColor,
           strokeWidth: isStructural ? 1 : 2,
@@ -150,11 +151,11 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
       }
     })
 
-    const layouted = getLayoutedElements(initialNodes, initialEdges, "LR")
+    const layouted = computeForceLayout(initialNodes, initialEdges)
     setNodes(layouted.nodes)
     setEdges(layouted.edges)
     setSelectedNodeId(null)
-  }, [graphQuery.data, setEdges, setNodes, relationTypeColors])
+  }, [graphQuery.data, cypherGraph, setEdges, setNodes, relationTypeColors, layoutVersion])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const connectedNodeIds = useMemo(() => {
@@ -190,13 +191,16 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
   // TODO: What exactly is this helpful for?
   const styledEdges = useMemo(() => {
     if (!connectedNodeIds) return edges
-    return edges.map((e) => ({
-      ...e,
-      style: {
-        ...e.style,
-        opacity: connectedNodeIds.has(e.source) && connectedNodeIds.has(e.target) ? 1 : FADE_OPACITY,
-      },
-    }))
+    return edges.map((e) => {
+      const isConnected = connectedNodeIds.has(e.source) && connectedNodeIds.has(e.target)
+      const opacity = isConnected ? 1 : FADE_OPACITY
+      return {
+        ...e,
+        style: { ...e.style, opacity },
+        labelStyle: { ...e.labelStyle, opacity },
+        labelBgStyle: { ...e.labelBgStyle, opacity },
+      }
+    })
   }, [edges, connectedNodeIds])
 
   const selectedNodeData = useMemo(() => {
@@ -242,9 +246,9 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
   if (errorMessage) return <div className="flex h-[600px] w-full items-center justify-center rounded-lg border bg-white shadow-sm"><ErrorBanner message={errorMessage} /></div>
 
   return (
-    <div className="flex h-full w-full">
+    <div className="relative flex h-full w-full">
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="h-[650px] w-full rounded-xl border border-foreground/10 bg-white shadow-md overflow-hidden relative">
+        <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-foreground/10 bg-white shadow-md">
           <ReactFlow
             nodes={styledNodes}
             edges={styledEdges}
@@ -254,12 +258,30 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
             onPaneClick={handlePaneClick}
             fitView
             minZoom={0.2}
-            className="bg-slate-50/50"
+            nodesConnectable={false}
+            onlyRenderVisibleElements
+            className="h-full w-full bg-slate-50/50"
           >
             <Controls showInteractive={false} />
             <MiniMap zoomable pannable nodeColor={(n) => n.style?.background as string} />
             <Background gap={16} size={1} color={slate.slate7} />
           </ReactFlow>
+
+          {cypherGraph && (
+            <div className="absolute top-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border bg-white px-3 py-1.5 shadow-sm">
+              <span className="text-xs text-muted-foreground">
+                Cypher results · {cypherGraph.nodes.length} nodes · {cypherGraph.edges.length} edges
+              </span>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setCypherGraph(null)}
+              >
+                <X className="mr-1 h-3 w-3" />
+                Back to graph
+              </Button>
+            </div>
+          )}
 
           <div className="absolute top-4 left-4 flex flex-col gap-2">
             <div className="flex gap-2">
@@ -269,6 +291,14 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
             </div>
 
             <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => setLayoutVersion((v) => v + 1)}
+              >
+                Re-layout
+              </Button>
               <Button
                 variant={showFilters ? "default" : "outline"}
                 size="sm"
@@ -347,13 +377,30 @@ export function GraphView({ selectedCollection, selectedDocument, relationTypeCo
         </div>
       </div>
 
-      <GraphDetailPanel
-        node={selectedNodeData}
-        connectedNodes={connectedNodesList}
-        relationTypeColors={relationTypeColors}
-        onClose={() => setSelectedNodeId(null)}
-        onNodeClick={handleDetailNodeClick}
-      />
+      <div className="flex h-full w-[600px] shrink-0 flex-col overflow-hidden border-l bg-white">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <CypherQueryPanel onGraphResult={setCypherGraph} />
+        </div>
+
+        <div className="max-h-[45%] min-h-0 shrink-0 overflow-y-auto border-t px-4 py-3">
+          <GraphOverviewPanel
+            graph={cypherGraph ?? graphQuery.data ?? null}
+            relationTypeColors={relationTypeColors}
+          />
+        </div>
+      </div>
+
+      {selectedNodeId && (
+        <div className="absolute inset-y-0 right-0 z-20">
+          <GraphDetailPanel
+            node={selectedNodeData}
+            connectedNodes={connectedNodesList}
+            relationTypeColors={relationTypeColors}
+            onClose={() => setSelectedNodeId(null)}
+            onNodeClick={handleDetailNodeClick}
+          />
+        </div>
+      )}
     </div>
   )
 }

@@ -8,7 +8,7 @@ class NodeModel(BaseModel):
     properties: dict[str, Any] = {}
 
 class EdgeModel(BaseModel):
-    id: int
+    id: str
     label: str
     start_id: str
     end_id: str
@@ -17,3 +17,11 @@ class EdgeModel(BaseModel):
 class GraphExportModel(BaseModel):
     nodes: list[NodeModel]
     edges: list[EdgeModel]
+
+class CypherQueryRequest(BaseModel):
+    query: str
+    params: dict[str, Any] = {}
+
+class CypherQueryResponse(BaseModel):
+    graph: GraphExportModel | None = None
+    rows: list[Any] = []

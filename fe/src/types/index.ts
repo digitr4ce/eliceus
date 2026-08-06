@@ -38,7 +38,7 @@ export type {
 } from "./document_part"
 export type { Span } from "./span"
 export type { LinkCreate, Link } from "./link"
-export type { GraphNode, GraphEdge, GraphExport, GraphNodeData } from "./graph"
+export type { GraphNode, GraphEdge, GraphExport, GraphNodeData, CypherQueryRequest, CypherQueryResponse } from "./graph"
 export type {
   ExtractionResult,
   ExtractionSaveSummary,

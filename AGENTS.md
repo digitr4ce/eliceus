@@ -12,7 +12,7 @@ Eliceus is a **knowledge graph annotation tool**. Users organize documents into 
 - **Forms**: react-hook-form + @hookform/resolvers + zod for validation
 - **Notifications**: Sonner toasts
 - **State**: TanStack React Query 5 for server state; raw `fetch` for SSE streaming (chat, extraction)
-- **Graph**: @xyflow/react (React Flow) + dagre (auto-layout)
+- **Graph**: @xyflow/react (React Flow) + d3-force (force-directed layout)
 - **Fonts**: Geist Variable
 - **Linting**: ESLint 9 + typescript-eslint
 
@@ -113,9 +113,14 @@ eliceus/
 │   │   │   │       ├── ItemCard.tsx
 │   │   │   │       ├── Section.tsx
 │   │   │   │       └── SidebarPanel.tsx    # Select dropdown for view switching; events-without-entities banner + per-event involved-entity manager
-│   │   │   │   ├── GraphDetailPanel/
-│   │   │   │   │   ├── GraphDetailPanel.tsx  # Right-side slide-out panel for graph node details
+│   │   │   ├── GraphDetailPanel/
+│   │   │   │   │   ├── GraphDetailPanel.tsx  # Right-side slide-out overlay panel for graph node details
 │   │   │   │   │   └── constants.ts          # NODE_TYPE_CONFIG
+│   │   │   │   ├── CypherQueryPanel/
+│   │   │   │   │   ├── CypherQueryPanel.tsx  # Cypher runner (textarea, history, results) + examples column
+│   │   │   │   │   └── constants.ts          # CYPHER_EXAMPLES (with descriptions), doc URLs, history key
+│   │   │   │   ├── GraphOverviewPanel/
+│   │   │   │   │   └── GraphOverviewPanel.tsx  # Entity/event/relation type counts with per-type search filter
 │   │   │   │   ├── ChatWidget/
 │   │   │   │   │   └── ChatWidget.tsx        # Floating chat bubble with SSE streaming
 │   │   │   │   └── SemanticView/
@@ -128,9 +133,9 @@ eliceus/
 │   │   │   │           ├── DocumentEmbeddingList.tsx  # Main component
 │   │   │   │           ├── DocumentSelect.tsx    # Reusable document dropdown
 │   │   │   │           └── PartRow.tsx           # Part row with checkbox/error icon
-│   │   │   └── GraphView.tsx    # React Flow visualization with filtering, node click/fade, detail panel
+│   │   │   └── GraphView.tsx    # React Flow + d3-force; canvas left, Cypher panel + overview sidebar right
 │   │   ├── lib/
-│   │   │   ├── colors.ts        # getEntityTypeColor(), getEventTypeColor(), generateColorForType(), resolveTypeColor(), curated COLOR_PALETTE (25 colors)
+│   │   │   ├── colors.ts        # getEntityTypeColor(), getEventTypeColor(), getRelationTypeColor(), generateColorForType(), resolveTypeColor(), curated COLOR_PALETTE (25 colors)
 │   │   │   └── constants.ts     # Shared constants (TEXT_XS, TEXT_XS_MUTED, etc.)
 │   │   ├── hooks/
 │   │   │   ├── useAIExtraction.ts  # AI extraction state + LLM calls
@@ -145,11 +150,11 @@ eliceus/
 │   │   │   ├── common.ts        # FromSpanSelection, SIDEBAR_ITEM_TYPES, SidebarItemType, SidebarNavigationHandler
 │   │   │   ├── document.ts     # Document, DocumentWithParts
 │   │   │   ├── document_part.ts # DocumentPart, Create/UpdateDocumentPartPayload
-│   │   │   ├── graph.ts         # GraphNode, GraphEdge, GraphExport, GraphNodeData
+│   │   │   ├── graph.ts         # GraphNode, GraphEdge, GraphExport, GraphNodeData, CypherQueryRequest, CypherQueryResponse
 │   │   │   ├── index.ts         # Barrel export
 │   │   │   ├── link.ts
 │   │   │   └── span.ts
-│   │   └── components/graphLayout.ts  # Dagre auto-layout
+│   │   └── components/graphLayout.ts  # computeForceLayout() d3-force force-directed layout + STRUCTURAL_EDGES
 │   └── ...
 ├── be/                          # Backend (FastAPI)
 │   ├── app/
@@ -167,7 +172,7 @@ eliceus/
 │   │   │       ├── events.py       # Event CRUD (create from span, get, update, delete)
 │   │   │       ├── links.py        # Link creation (graph edges)
 │   │   │       ├── spans.py        # Span creation + update (PATCH)
-│   │   │       └── graph.py       # Full graph export
+│   │   │       └── graph.py       # Graph export + Cypher executor (GET /graph, POST /graph/cypher)
 │   │   ├── core/
 │   │   │   ├── config.py        # Pydantic settings (includes ENCRYPTION_KEY)
 │   │   │   └── crypto.py        # Fernet encrypt/decrypt/mask utilities
@@ -188,8 +193,8 @@ eliceus/
 │   │   │   ├── entities.py     # Entity CRUD queries (get, update, delete)
 │   │   │   ├── events.py       # Event CRUD queries (get, update, delete)
 │   │   │   ├── spans.py        # Span queries (document_part_id), annotations, update, get
-│   │   │   ├── graph.py        # AGE Cypher graph ops; INVOLVES helpers, fetch_relations/fetch_graph
-│   │   │   └── age.py          # (legacy/alias)
+│   │   │   ├── graph.py        # AGE Cypher graph ops; run_cypher_query + INVOLVES helpers, fetch_relations/fetch_graph
+│   │   │   └── age.py          # parse_agtype() recursive AGTYPE string parser for Cypher results
 │   │   ├── schemas/
 │   │   │   ├── annotation.py    # AnnotationRead, AnnotationNode (span+entity/event)
 │   │   │   ├── common.py        # Mixin base classes (KnowledgeNodeCreate, TimestampedRead)
@@ -250,8 +255,10 @@ eliceus/
 - **Events-without-entities banner**: The sidebar builds `eventsWithEntity` from annotations AND `links` where `relation === "INVOLVES" && from_type === "Event"`. Events with no linked entity show an amber `AlertCircle` tooltip and (when follow-up is wired up) a banner with "Fix all" (batch) and "Find entities" (single) buttons. Buttons show a `Loader2` spinner while running. **Important**: derive `findingEntitiesEventId` from the mutation's `isPending` — TanStack keeps `variables` set after the mutation settles, which would leave the buttons disabled showing `...` forever.
 - **Entity follow-up debug panel**: `Dashboard` keeps `followUpDebug` state (`{ results: [{ eventLabel, entities_found, entities }] }`), rendered in the sidebar's Events section as a dismissible "Find Entities (N events)" box listing each found entity with type/role and a ✓ when it already existed (`is_new === false`). Handlers: `handleFindEntities` (single event) and `handleFindEntitiesBatch` (`Array<{ eventId, partId }>`).
 - **SSE streaming**: Chat and extraction use raw `fetch` with `ReadableStream` for SSE, not TanStack Query. TanStack Query is for cacheable server state; streaming responses are ephemeral conversation state with incremental updates.
-- **GraphView**: React Flow visualization with collection/document filtering (Select dropdowns), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15), and integrated `GraphDetailPanel` for right-side detail display. Filter controls are toggled via a Filter button. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. Nodes have type-prefixed IDs (`Entity-3`, `Event-3`) to avoid collisions. User-created relation edges are colored by relation type via `getRelationTypeColor()` with thicker strokes and labels; structural edges (`MENTIONS`, `INVOLVES`, etc.) are dimmed gray with thinner strokes and no labels. Backend uses a single `fetch_graph` function that fetches all AGE nodes, builds an age→relational ID mapping, converts edge endpoints, and filters by type-specific scoped ID sets from the relational DB.
-- **GraphDetailPanel**: Right-side slide-out panel showing node type badge (color-coded), display text, type badge, properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete).
+- **GraphView**: React Flow visualization with collection/document filtering (Select dropdowns), node labels matching sidebar format (`#id label`), click-to-select nodes with fade effect on non-connected nodes/edges (opacity 0.15). Layout: canvas left (`min-h-0 flex-1`), fixed 600px right sidebar — `CypherQueryPanel` (top, wrapped in `flex min-h-0 flex-1 flex-col`) with `GraphOverviewPanel` below (`max-h-[45%] overflow-y-auto border-t`). `GraphDetailPanel` is a slide-out overlay (`absolute inset-y-0 right-0 z-20`). Filter controls toggled via a Filter button. Uses `useGraphQuery` with optional `collection_id`/`document_id` params. Nodes have type-prefixed IDs (`Entity-3`, `Event-3`) to avoid collisions. User-created relation edges are colored by relation type via `getRelationTypeColor()` with thicker strokes and labels; structural edges (`MENTIONS`, `INVOLVES`, etc.) are dimmed gray with thinner strokes and no labels. Composite edge IDs (`${source}-${type}-${target}`) dedupe parallel edges. Backend uses a single `fetch_graph` function that fetches all AGE nodes, builds an age→relational ID mapping, converts edge endpoints, and filters by type-specific scoped ID sets from the relational DB. Layout via `computeForceLayout()` (d3-force in `graphLayout.ts`); `STRUCTURAL_EDGES` used to dim structural edges.
+- **CypherQueryPanel** (`components/dashboard/CypherQueryPanel/`): Cypher runner + examples in a 2-column grid `grid-cols-[minmax(0,1fr)_250px]`. Runner: textarea, Run button, Ctrl/Cmd+Enter to submit, localStorage history chips (`CYPHER_HISTORY_STORAGE_KEY`, max `CYPHER_HISTORY_MAX = 10`), clear button. Examples: `CYPHER_EXAMPLES` in `constants.ts` is `Array<{ query, description }>`; buttons show full query text (`.break-words`, no truncation). `onGraphResult` prop lifts the result `GraphExportModel` up to GraphView, which renders it on the canvas with a "Cypher results · N nodes · M edges" banner and "Back to graph" button (`cypherGraph` state; renders `cypherGraph ?? graphQuery.data`). Non-graph results render inline as JSON rows. Doc links: `CYPHER_DOCS_URL` (Neo4j manual), `AGE_DOCS_URL` (AGE manual). Grid overflow pitfall: fixed `minmax(0,1fr)` tracks and `min-w-0` on grid/flex children (`min-w-0 truncate` on edge-label spans) — without it, long Cypher strings blow out the layout width.
+- **GraphOverviewPanel** (`components/dashboard/GraphOverviewPanel/GraphOverviewPanel.tsx`): Right-sidebar stats panel showing counts per entity type, event type (from `node.properties.type`), and relationship type (edge labels), color dots via `getEntityTypeColor()`/`getEventTypeColor()`/`getRelationTypeColor()`. "Filter types…" Input filters all three groups case-insensitively; shows "No types match" empty state. **Pitfall**: don't wrap filtered arrays in `useMemo` with an inline `filterTypes` predicate — React Compiler errors with "Existing memoization could not be preserved". Use plain computed variables.
+- **GraphDetailPanel**: Right-side slide-out overlay panel showing node type badge (color-coded), display text, type badge, properties list, connected nodes list (clickable to navigate), and action buttons (Edit/Delete).
 - **Forms**: Use `react-hook-form` + `zod` + `@hookform/resolvers/zod` for all form state and validation. Use `Controller` from react-hook-form for controlled inputs. Use `Field`/`FieldGroup`/`FieldLabel`/`FieldDescription`/`FieldError` from `components/ui/field` for form field layout. Never trigger mutations on blur or change — always use a Save/Submit button.
 - **Constants organization**: Move constants to their own files. Component-specific constants go in a `constants.ts` file in the component's directory. Shared constants used across multiple components go in `src/lib/constants.ts`.
 - **Component organization**: Any file in the dashboard folder that includes multiple components should be split up as follows: create a folder with the name of the main component and inside add a file for each component. For example: `SidebarPanel` would be the folder name, and `ItemCard.tsx` and `Section.tsx` would be files, as well as `SidebarPanel.tsx`.
@@ -284,6 +291,7 @@ eliceus/
 - **Offset computation**: `_compute_offsets` now returns `(results, skipped)` — labels that can't be located in the body are reported as skipped instead of creating bogus spans with `start_offset=0`. Uses `_find_label_in_body` (context sliding-window LCS via `_find_context_window`) plus `_fold_confusables` (folds Romanian `ţ/ş/ã` variants). Streaming extraction repairs malformed LLM JSON via `_repair_json_text`/`_fix_unescaped_quotes`.
 - **Commit strategy**: `create_entity_from_span`/`create_event_from_span` use `flush()` instead of `commit()`; callers own the commit (e.g., `save_extraction_results` commits once at the end; entity/event endpoints commit after creation). `save_extraction_results` auto-creates missing entity/event nodes for relation endpoints so relations can be saved, and returns `entities_skipped_labels`/`events_skipped_labels`. Use `from sqlmodel import select` (not `sqlalchemy`) in services.
 - **Document-scoped graph filtering**: `fetch_graph` with a `document_id` also pulls in events via `OCCURS_IN` edges and their connected entities, so a document-filtered graph includes the relevant event/entity nodes.
+- **Cypher executor**: `POST /graph/cypher` (`endpoints/graph.py`) accepts `CypherQueryRequest { query, params }` and returns `CypherQueryResponse { graph: GraphExportModel | None, rows: list }`. `repositories/graph.py` `run_cypher_query` executes the query, then `normalize()` each row via `parse_agtype()` (recursive AGTYPE string parser in `repositories/age.py` — handles nested `::vertex`/`::edge`/`::path` suffixes inside maps/paths/arrays) and splits results: rows containing graph entities/edges → `graph` (via `collect_graph`), everything else → `rows`. Errors return 400 `Cypher error: ...`. **AGE constraints**: only single-column results are supported (multiple returned columns error with "return row and column definition list do not match"); `count(*)` fails — use `RETURN count(n)`; `r.label` reads a property not the edge type — use `type(r)`; labels are accessed via `UNWIND labels(n)`. `EdgeModel.id` is a string (AGE internal IDs exceed JS safe integer range).
 
 ## Commands
 

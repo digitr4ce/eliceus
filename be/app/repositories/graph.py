@@ -1,4 +1,4 @@
-from typing import Iterable
+from typing import Any, Iterable
 
 from sqlalchemy import text
 from sqlalchemy.orm import selectinload
@@ -6,7 +6,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models import Collection, Document, DocumentPart, Entity, Event, Span
-from app.repositories.age import exec_cypher, fetch_cypher
+from app.repositories.age import exec_cypher, fetch_cypher, parse_agtype
 
 # TODO: We will want to create a folder and break this up into its components soon
 # TODO: This is broken. Needs redoing.
@@ -505,7 +505,7 @@ async def fetch_graph(
             if not _in_scope(end_type, end_rel, scoped_coll_ids, scoped_doc_ids, scoped_entity_ids, scoped_event_ids):
                 continue
         edges.append({
-            "id": e["id"],
+            "id": str(e["id"]),
             "label": e["label"],
             "start_id": f"{start_type}-{start_rel}",
             "end_id": f"{end_type}-{end_rel}",
@@ -513,6 +513,114 @@ async def fetch_graph(
         })
 
     return {"nodes": nodes, "edges": edges}
+
+
+async def run_cypher_query(
+    session: AsyncSession,
+    query: str,
+    params: dict | None = None,
+) -> dict[str, Any]:
+    rows = await fetch_cypher(session, query, params)
+
+    def normalize(value: Any) -> Any:
+        if isinstance(value, str):
+            return parse_agtype(value)
+        if isinstance(value, list):
+            return [normalize(v) for v in value]
+        if isinstance(value, dict):
+            return {k: normalize(v) for k, v in value.items()}
+        return value
+
+    def contains_graph(value: Any, depth: int = 0) -> bool:
+        if depth > 10:
+            return False
+        if isinstance(value, dict):
+            if isinstance(value.get("id"), int) and "label" in value and "properties" in value:
+                return True
+            return any(contains_graph(v, depth + 1) for v in value.values())
+        if isinstance(value, list):
+            return any(contains_graph(v, depth + 1) for v in value)
+        return False
+
+    vertices: dict[int, dict] = {}
+    edges: list[dict] = []
+    scalars: list[Any] = []
+
+    def collect_graph(value: Any, depth: int = 0) -> None:
+        if depth > 10:
+            return
+        if isinstance(value, dict):
+            if isinstance(value.get("id"), int) and "label" in value and "properties" in value:
+                if "start_id" in value or "end_id" in value:
+                    edges.append(value)
+                else:
+                    vertices.setdefault(value["id"], value)
+            else:
+                for v in value.values():
+                    collect_graph(v, depth + 1)
+        elif isinstance(value, list):
+            for v in value:
+                collect_graph(v, depth + 1)
+
+    for row in rows:
+        normalized = normalize(row)
+        if contains_graph(normalized):
+            collect_graph(normalized)
+        else:
+            scalars.append(normalized)
+
+    if not vertices and not edges:
+        return {"graph": None, "rows": scalars}
+
+    age_to_node_id: dict[int, str] = {}
+    nodes: dict[str, dict] = {}
+
+    def add_vertex(age_id: int, vertex: dict) -> None:
+        label_type = vertex.get("label") or "Node"
+        props = vertex.get("properties", {}) or {}
+        rel_id = props.get("id")
+        node_id = f"{label_type}-{rel_id}" if rel_id is not None else f"{label_type}-{age_id}"
+        age_to_node_id[age_id] = node_id
+        nodes[node_id] = {
+            "id": node_id,
+            "label": label_type,
+            "text": props.get("label") or props.get("title"),
+            "properties": props,
+        }
+
+    for age_id, vertex in vertices.items():
+        add_vertex(age_id, vertex)
+
+    missing_ids = {
+        endpoint
+        for edge in edges
+        for endpoint in (edge.get("start_id"), edge.get("end_id"))
+        if isinstance(endpoint, int) and endpoint not in age_to_node_id
+    }
+    for age_id in missing_ids:
+        found = await fetch_cypher(
+            session,
+            "MATCH (n) WHERE id(n) = $id RETURN n",
+            {"id": age_id},
+        )
+        if found:
+            add_vertex(age_id, found[0])
+
+    graph_edges = []
+    for edge in edges:
+        start = age_to_node_id.get(edge.get("start_id"))
+        end = age_to_node_id.get(edge.get("end_id"))
+        if start is None or end is None:
+            continue
+        graph_edges.append({
+            "id": str(edge["id"]),
+            "label": edge.get("label", ""),
+            "start_id": start,
+            "end_id": end,
+            "properties": edge.get("properties", {}),
+        })
+
+    return {"graph": {"nodes": list(nodes.values()), "edges": graph_edges}, "rows": []}
 
 
 async def list_entities_for_document(

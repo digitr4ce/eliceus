@@ -12,6 +12,8 @@ import type {
   CreateDocumentPartPayload,
   CreateEntityFromSpanPayload,
   CreateEventFromSpanPayload,
+  CypherQueryRequest,
+  CypherQueryResponse,
   Document,
   DocumentEmbeddingStatus,
   DocumentPart,
@@ -343,6 +345,17 @@ export async function getGraph(params?: { collection_id?: number; document_id?: 
   return fetchJson<GraphExport>(url)
 }
 
+export async function runCypherQuery(
+  query: string,
+  params?: Record<string, unknown>,
+): Promise<CypherQueryResponse> {
+  const payload: CypherQueryRequest = { query, params: params ?? {} }
+  return fetchJson<CypherQueryResponse>(`${API_URL}/graph/cypher`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function runExtraction(
   collectionId: number,
   documentPartId: number,
@@ -581,6 +594,19 @@ export function useGraphQuery(filters?: { collection_id?: number | null; documen
       }
     },
     retry: queryRetry,
+  })
+}
+
+export function useCypherQueryMutation() {
+  return useMutation({
+    mutationFn: async ({ query, params }: { query: string; params?: Record<string, unknown> }) => {
+      try {
+        return await runCypherQuery(query, params)
+      } catch (error: unknown) {
+        throw toAppError(error)
+      }
+    },
+    retry: mutationRetry,
   })
 }
 

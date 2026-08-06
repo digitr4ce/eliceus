@@ -6,7 +6,7 @@ export type GraphNode = {
 }
 
 export type GraphEdge = {
-  id: number
+  id: string
   label: string
   start_id: string
   end_id: string
@@ -24,4 +24,14 @@ export type GraphNodeData = {
   text?: string
   properties?: Record<string, unknown>
   relation?: string | null
+}
+
+export type CypherQueryRequest = {
+  query: string
+  params?: Record<string, unknown>
+}
+
+export type CypherQueryResponse = {
+  graph: GraphExport | null
+  rows: unknown[]
 }
